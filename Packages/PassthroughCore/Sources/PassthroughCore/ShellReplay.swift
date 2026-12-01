@@ -114,7 +114,9 @@ public enum ShellReplay {
             guard case let .output(data) = chunks[index] else { continue }
             if data.count <= budget { budget -= data.count; continue }
             var cut = data.endIndex - budget
-            if let newline = data[cut..<min(data.endIndex, cut + lineSearch)].firstIndex(of: 0x0A) {
+            if data[cut - 1] == 0x0A {
+                // Already the start of a line.
+            } else if let newline = data[cut..<min(data.endIndex, cut + lineSearch)].firstIndex(of: 0x0A) {
                 cut = newline + 1
             } else {
                 while cut < data.endIndex, data[cut] & 0xC0 == 0x80 { cut += 1 }

@@ -634,7 +634,6 @@ final class ShellModel: ObservableObject {
             return
         }
         if clientMacID != credential.macID { switchSessions(to: credential.macID) }
-        failPendingUploads()
         generation += 1
         let gen = generation
         clientTriesIroh = connectMode == .automatic && credential.irohID.map(IrohInfo.isValidID) == true
@@ -1116,16 +1115,11 @@ final class ShellModel: ObservableObject {
         // Only a Mac's host takes pasted files so far.
         guard kind(of: clientMacID) == .mac else { return .failure(.unsupported) }
         guard data.count <= RemoteShell.maxUpload else { return .failure(.tooLarge) }
-        // The client gives up on one the host stops taking (`ShellUpload.stall`), or when the connection ends.
+        // The client gives up on one the host stops taking (`ShellUpload.stall`); `dropConnection` on any still waiting.
         return await withCheckedContinuation { continuation in
             let id = client.upload(data, name: name)
             pendingUploads[id] = continuation
         }
-    }
-
-    /// A connection being replaced: its client's answers are no longer heard.
-    private func failPendingUploads() {
-        for id in Array(pendingUploads.keys) { finishUpload(id, .failure(.failed)) }
     }
 
     private func finishUpload(_ id: String, _ result: Result<String, UploadFailure>) {
@@ -1147,7 +1141,6 @@ final class ShellModel: ObservableObject {
 
     /// Ends the connection without touching tabs, so a later `connect` re-attaches.
     private func dropConnection() {
-        failPendingUploads()
         generation += 1
         client?.disconnect()
         client = nil

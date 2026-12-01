@@ -12,6 +12,8 @@ struct ShellPeekView: View {
     @StateObject private var driver = TerminalDriver(readOnly: true, scrollback: 2_000)
     @State private var replay: [ShellReplayChunk]?
     @State private var failed = false
+    /// The host can't send just the end of a session's output (a PC so far): no peek.
+    @State private var unavailable = false
 
     /// How much of the end of a session's output a peek asks for and draws.
     static let tailBytes = 256 * 1024
@@ -31,6 +33,8 @@ struct ShellPeekView: View {
                     } else {
                         message("Nothing printed yet.", icon: "terminal")
                     }
+                } else if unavailable {
+                    message("Open it to see its latest output.", icon: "terminal")
                 } else if failed {
                     message("Couldn't load its latest output. Open it to see the terminal.", icon: "exclamationmark.triangle")
                 } else {
@@ -71,6 +75,12 @@ struct ShellPeekView: View {
 
     private func load() async {
         driver.apply(session.theme)
+        // A PC's host sends all 8 MiB, and its pieces don't say which request
+        // they answer, so a peek's could end up in the next transcript opened.
+        guard shell.selectedKind == .mac else {
+            unavailable = true
+            return
+        }
         guard let chunks = await shell.transcript(session.id, tail: Self.tailBytes) else {
             failed = true
             return

@@ -50,6 +50,12 @@ final class ShellReplayTests: XCTestCase {
         XCTAssertEqual(String(decoding: data, as: UTF8.self), String(repeating: "\u{2500}", count: 33))
     }
 
+    /// A cut that already falls at the start of a line keeps that line.
+    func testTailKeepsALineItStartsAt() {
+        let tail = ShellReplay.tail([.output(Data("aa\nline two\nline three\n".utf8))], maxBytes: 20)
+        XCTAssertEqual(tail, [.output(Data("line two\nline three\n".utf8))])
+    }
+
     func testTailWithoutSizes() {
         let chunks: [ShellReplayChunk] = [.output(Data("one\ntwo\n".utf8))]
         XCTAssertEqual(ShellReplay.tail(chunks, maxBytes: 5), [.output(Data("two\n".utf8))])

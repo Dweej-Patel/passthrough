@@ -59,12 +59,13 @@ public struct ShellSessionNames: Codable, Equatable, Sendable {
         byMac[macID] = names.isEmpty ? nil : names
     }
 
-    /// One line (each run of line breaks one space), no control characters or
+    /// One line (each run of line breaks one space), no control characters (Cc;
+    /// an emoji's joiners stay) or
     /// surrounding space, at most `maxLength` characters.
     public static func cleaned(_ name: String) -> String {
         let line = String(String.UnicodeScalarView(
             name.split(whereSeparator: \.isNewline).joined(separator: " ").unicodeScalars
-                .filter { !CharacterSet.controlCharacters.contains($0) }))
+                .filter { $0.properties.generalCategory != .control }))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return String(line.prefix(maxLength)).trimmingCharacters(in: .whitespaces)
     }
