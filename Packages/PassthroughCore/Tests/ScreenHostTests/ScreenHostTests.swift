@@ -21,9 +21,9 @@ final class ScreenVideoWireTests: XCTestCase {
             .hello(.init(width: 1206, height: 2622, fit: .device, codecs: [.h264, .hevc])),
             .hello(.init(width: 2752, height: 2064, fit: .device, codecs: .h264, fps: 120, quality: .fast, space: 125)),
             .hello(.init(width: 2868, height: 1320, fit: .mac, codecs: .h264, display: 0x1234_5678)),
-            .displays([], showing: 0),
+            .displays([], showing: 0, asked: 0),
             .displays([.init(id: 1, name: "Built-in Retina Display", main: true), .init(id: 0x8000_0002, name: "Studio Display 🖥")],
-                      showing: 0x8000_0002),
+                      showing: 1, asked: 0x8000_0002),
             .viewers([]),
             .viewers(["iPad Pro", "Dweej’s iPhone 👋"]),
             .movedAway(to: "iPad Pro"),
@@ -89,8 +89,8 @@ final class ScreenVideoWireTests: XCTestCase {
         let family = "👨‍👩‍👧‍👦"   // one character, 25 bytes of UTF-8
         let long = String(repeating: family, count: 20)
         var reader = ScreenVideoWire.Reader()
-        let decoded = try reader.append(ScreenVideoWire.encode(.displays([.init(id: 3, name: long)], showing: 3)))
-        XCTAssertEqual(decoded, [.displays([.init(id: 3, name: String(repeating: family, count: 10))], showing: 3)])
+        let decoded = try reader.append(ScreenVideoWire.encode(.displays([.init(id: 3, name: long)], showing: 3, asked: 3)))
+        XCTAssertEqual(decoded, [.displays([.init(id: 3, name: String(repeating: family, count: 10))], showing: 3, asked: 3)])
     }
 
     func testSkipsUnknownTypesAndRefusesHugeOnes() throws {
@@ -740,30 +740,89 @@ final class ScreenVideoStreamerTests: XCTestCase {
         let client = ScreenVideoClient(stream: phone, layout: .init(width: 640, height: 640, fit: .mac),
                                        queue: DispatchQueue(label: "test")) { event in events.set(events.get() + [event]) }
         client.start()
-        func said() -> [([ScreenVideoWire.Display], UInt32)] {
-            events.get().compactMap { if case let .displays(list, showing) = $0 { (list, showing) } else { nil } }
+        func said() -> [([ScreenVideoWire.Display], UInt32, UInt32)] {
+            events.get().compactMap { if case let .displays(list, showing, asked) = $0 { (list, showing, asked) } else { nil } }
         }
         waitUntil("the main display, and the list") { said().count == 1 }
         XCTAssertEqual(said()[0].0, [builtIn, second])
         XCTAssertEqual(said()[0].1, 1)
+        XCTAssertEqual(said()[0].2, 0)
         XCTAssertEqual(capture.sources.get(), [.main(maxSide: 640, scale: 1)])
 
         client.relayout(.init(width: 640, height: 640, fit: .mac, display: 2))
         waitUntil("the second display") { said().last?.1 == 2 }
+        XCTAssertEqual(said().last?.2, 2)
         XCTAssertEqual(capture.sources.get().last, .own(2, maxSide: 640, scale: 1))
 
-        // Unplugged: its capture ends, and the stream goes on with the main display.
+        // Unplugged: its capture ends, and the stream goes on with the main display. The phone
+        // hears it was its request for that display that went to the main one.
         displays.all.set([builtIn])
         capture.die()
         waitUntil("the main display again") { said().last?.1 == 1 && said().last?.0 == [builtIn] }
+        XCTAssertEqual(said().last?.2, 2)
         XCTAssertEqual(capture.sources.get().last, .main(maxSide: 640, scale: 1))
 
         // One that isn't there: the main display stays.
-        let starts = capture.sources.get().count
+        var starts = capture.sources.get().count
         client.relayout(.init(width: 640, height: 640, fit: .mac, display: 9))
         waitUntil("asked") { capture.sources.get().count == starts + 1 }
         XCTAssertEqual(capture.sources.get().last, .main(maxSide: 640, scale: 1))
+        waitUntil("answered") { said().last?.2 == 9 }
         XCTAssertEqual(said().last?.1, 1)
+
+        // The phone then asks for the main one, which is what shows: nothing starts again.
+        starts = capture.sources.get().count
+        client.relayout(.init(width: 640, height: 640, fit: .mac, display: 0))
+        spin(0.3)
+        XCTAssertEqual(capture.sources.get().count, starts)
+    }
+
+    /// The main display's capture ending ends the view, as it always has, even when the
+    /// phone asked for the main display by its number: only a chosen display's goes back to it.
+    func testTheMainDisplaysCaptureEndingEndsTheViewWhateverWasAsked() {
+        let capture = FakeCapture(width: 640, height: 400)
+        let displays = FakeDisplays()
+        displays.all.set([.init(id: 1, name: "Built-in Display", main: true), .init(id: 2, name: "Studio Display")])
+        let streamer = ScreenVideoStreamer(capture: { capture }, input: { _ in RecordingInput() }, displays: displays)
+        let (mac, phone) = MemoryPipe.pair()
+        let ended = Locked(false)
+        streamer.start(stream: mac, initialBytes: Data()) { ended.set(true) }
+        addTeardownBlock { streamer.stop() }
+        let client = ScreenVideoClient(stream: phone, layout: .init(width: 640, height: 640, fit: .mac, display: 1),
+                                       queue: DispatchQueue(label: "test")) { _ in }
+        client.start()
+        waitUntil("capturing") { !capture.sources.get().isEmpty }
+        spin(0.2)
+        XCTAssertEqual(capture.sources.get(), [.main(maxSide: 640, scale: 1)])
+        capture.die()
+        waitUntil("ended") { ended.get() }
+        XCTAssertEqual(capture.sources.get().count, 1)
+    }
+
+    /// A capture of the main display that started before it was known (the phone's display
+    /// still going) says which it is once the list has it, not 0.
+    func testTheMainDisplayIsNamedOnceItIsListed() {
+        let capture = FakeCapture(width: 640, height: 400)
+        let displays = FakeDisplays()
+        let builtIn = ScreenVideoWire.Display(id: 1, name: "Built-in Display")
+        displays.all.set([builtIn, .init(id: 2, name: "Studio Display")])
+        let streamer = ScreenVideoStreamer(capture: { capture }, input: { _ in RecordingInput() }, displays: displays, cursor: FakeCursor())
+        let (mac, phone) = MemoryPipe.pair()
+        streamer.start(stream: mac, initialBytes: Data()) {}
+        addTeardownBlock { streamer.stop() }
+        let events = Locked<[ScreenVideoClient.Event]>([])
+        let client = ScreenVideoClient(stream: phone, layout: .init(width: 640, height: 640, fit: .mac),
+                                       queue: DispatchQueue(label: "test")) { event in events.set(events.get() + [event]) }
+        client.start()
+        func showing() -> [UInt32] {
+            events.get().compactMap { if case let .displays(_, showing, _) = $0 { showing } else { nil } }
+        }
+        waitUntil("listed") { !showing().isEmpty }
+        XCTAssertEqual(showing(), [0])
+        var main = builtIn
+        main.main = true
+        displays.all.set([main, .init(id: 2, name: "Studio Display")])
+        waitUntil("the main display named", timeout: 6) { showing().last == 1 }
     }
 
     /// The display the phone chose stops being listed while its capture goes on (it mirrors
@@ -783,7 +842,7 @@ final class ScreenVideoStreamerTests: XCTestCase {
                                        queue: DispatchQueue(label: "test")) { event in events.set(events.get() + [event]) }
         client.start()
         func said() -> [([ScreenVideoWire.Display], UInt32)] {
-            events.get().compactMap { if case let .displays(list, showing) = $0 { (list, showing) } else { nil } }
+            events.get().compactMap { if case let .displays(list, showing, _) = $0 { (list, showing) } else { nil } }
         }
         waitUntil("the second display") { said().last?.1 == 2 }
         XCTAssertEqual(capture.sources.get(), [.own(2, maxSide: 640, scale: 1)])

@@ -64,9 +64,11 @@ public enum ScreenVideoWire {
         /// The Mac's sound, next: one packet as `MacSound` makes them (AAC-LC, 48 kHz stereo).
         case soundPacket(Data)
         /// The Mac's own displays the phone can ask to see (`Hello.display`), and the one the
-        /// stream shows now (`showing`, 0 on a display made for the phone). Sent with each
-        /// new capture and when the list changes; not at all by a Mac from before this.
-        case displays([Display], showing: UInt32)
+        /// stream shows now (`showing`, 0 on a display made for the phone), and the one the
+        /// phone last asked for (`asked`, its last `Hello.display`): `showing` answers that
+        /// request, so the phone can tell an answer to an earlier one. Sent with each new
+        /// capture and when the list changes; not at all by a Mac from before this.
+        case displays([Display], showing: UInt32, asked: UInt32)
 
         // Phone → Mac
         /// What the phone wants to see (`Hello`), first and again whenever that changes.
@@ -287,10 +289,11 @@ public enum ScreenVideoWire {
         case let .movedAway(name):
             kind = .movedAway
             payload.append(Data(String(name.prefix(64)).utf8))
-        case let .displays(displays, showing):
+        case let .displays(displays, showing, asked):
             kind = .displays
             let kept = displays.prefix(16)
             payload.append(u32: showing)
+            payload.append(u32: asked)
             payload.append(UInt8(kept.count))
             for display in kept {
                 let name = Data(wholeCharacters(of: String(display.name.prefix(64)), maxBytes: 255).utf8)
@@ -489,9 +492,9 @@ public enum ScreenVideoWire {
         case .movedAway:
             return .movedAway(to: String(decoding: p, as: UTF8.self))
         case .displays:
-            try need(5)
-            var displays: [Display] = [], offset = 5
-            for _ in 0..<Int(p[b + 4]) {
+            try need(9)
+            var displays: [Display] = [], offset = 9
+            for _ in 0..<Int(p[b + 8]) {
                 try need(offset + 6)
                 let length = Int(p[b + offset + 5])
                 try need(offset + 6 + length)
@@ -500,7 +503,7 @@ public enum ScreenVideoWire {
                                         main: p[b + offset + 4] & 1 != 0))
                 offset += 6 + length
             }
-            return .displays(displays, showing: p.u32(at: b))
+            return .displays(displays, showing: p.u32(at: b), asked: p.u32(at: b + 4))
         case .useHere:
             return .useHere
         case .gesture:

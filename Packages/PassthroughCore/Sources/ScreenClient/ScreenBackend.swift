@@ -89,8 +89,9 @@ public enum ScreenConnectPhase: Sendable, Equatable {
 /// What only the Mac's own stream says (`ScreenVideoClient.Event`).
 public enum MacStreamEvent: Sendable {
     case fitted(ScreenVideoWire.Fit)
-    /// The Mac's own displays, and the one the stream shows now (0 on a display made for this device).
-    case displays([ScreenVideoWire.Display], showing: UInt32)
+    /// The Mac's own displays, the one the stream shows now (0 on a display made for this device),
+    /// and the one this device last asked for, which `showing` answers.
+    case displays([ScreenVideoWire.Display], showing: UInt32, asked: UInt32)
     case viewers([String])
     /// Another device took this view over; `.ended` follows.
     case movedAway(to: String)

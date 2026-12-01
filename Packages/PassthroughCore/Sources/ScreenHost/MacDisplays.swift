@@ -15,7 +15,7 @@ protocol DisplayListing: AnyObject, Sendable {
 /// themselves again. Ones mirroring another view's phone display are not:
 /// this view can't end that.
 final class MacDisplays: DisplayListing {
-    /// This view's display made for the phone (`ScreenVideoStreamer`'s), if it has one.
+    /// This view's display made for the phone (`ScreenVideoStreamer`'s).
     private let device: DeviceDisplay?
 
     init(device: DeviceDisplay?) { self.device = device }
@@ -25,7 +25,9 @@ final class MacDisplays: DisplayListing {
         guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return [] }
-        let own = Self.choosable(Array(ids.prefix(Int(count))), phoneDisplay: device?.displayID,
+        // Also the one this view just closed: the streamer lists them right after closing it, while
+        // the Mac's own may still mirror it.
+        let own = Self.choosable(Array(ids.prefix(Int(count))), phoneDisplay: device?.recentID,
                                  vendor: { CGDisplayVendorNumber($0) }, mirrors: { CGDisplayMirrorsDisplay($0) })
         let main = CGMainDisplayID()
         var names: [CGDirectDisplayID: String] = [:]
@@ -44,7 +46,7 @@ final class MacDisplays: DisplayListing {
 
     /// Of `ids`, the ones a phone may choose: not a phone's display (`vendor` is
     /// `DeviceDisplay.vendor`), and mirroring nothing, or only `phoneDisplay`: this
-    /// view's own, which it closes before showing one of them. One mirroring another
+    /// view's own (or the one it just closed), which it closes before showing one of them. One mirroring another
     /// view's phone display would show that phone's desktop, which this view can't end.
     static func choosable(_ ids: [CGDirectDisplayID], phoneDisplay: CGDirectDisplayID?,
                           vendor: (CGDirectDisplayID) -> UInt32,

@@ -701,18 +701,22 @@ Mac → phone:
   while the Mac is silent, and one is left out when frames are waiting to go
   out: sound is for now or never. The phone plays them through a small
   buffer (it starts once 80 ms wait; over 400 ms the oldest are dropped).
-- `13` displays: showing u32, count u8, then for each of the Mac's own
-  displays: id u32, flags u8 (bit 0: the main display), name length u8,
-  name (UTF-8, at most 64 characters and 255 bytes, cut between
+- `13` displays: showing u32, asked u32, count u8, then for each of the
+  Mac's own displays: id u32, flags u8 (bit 0: the main display), name
+  length u8, name (UTF-8, at most 64 characters and 255 bytes, cut between
   characters); at most 16, the main one first.
-  The displays the phone can ask to see (`hello`'s display), and the one
-  the stream shows now (0 on a display made for the phone). Not listed:
+  The displays the phone can ask to see (`hello`'s display), the one the
+  stream shows now (0 on a display made for the phone, or while the main
+  one isn't known yet), and the display the phone's last `hello` asked for,
+  as it sent it: `showing` is the answer to that request, so a phone that
+  asked again meanwhile can tell an answer to an earlier one. Not listed:
   a display made for a phone, and one that mirrors another (except this
-  view's own display made for the phone, which goes when one of them is
-  asked for). Sent after `fitted` with each new capture, and when the list
-  or the one showing changes (the Mac looks every 2 s, not while a capture
-  starts). If the display the phone chose is no longer listed, the Mac
-  goes back to its main one, as when the phone asks for 0. A screen pass's view gets
+  view's own display made for the phone, or the one it just closed, which
+  goes when one of them is asked for). Sent after `fitted` with each new
+  capture, and when the list, the one showing or the one asked for changes
+  (the Mac looks every 2 s, not while a capture starts). If the display the
+  phone chose is no longer listed, or its capture ends, the Mac goes back
+  to its main one, as when the phone asks for 0. A screen pass's view gets
   none and always sees the main display. A Mac from before this sends
   none; a viewer that doesn't know the type skips it.
 

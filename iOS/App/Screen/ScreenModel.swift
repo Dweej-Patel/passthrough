@@ -603,13 +603,14 @@ final class ScreenModel: ObservableObject {
             if fit == .mac, fitsDevice, before != .mac {
                 show("\(macName) couldn't make a display for this \(ThisDevice.name), so this is its own.")
             }
-        case let .displays(displays, showing):
+        case let .displays(displays, showing, asked):
             macDisplays = displays
             shownDisplay = showing
             // The Mac went back to its main display (the one chosen was unplugged, turned off, or
             // couldn't be shown): so does the choice, and the Mac is told, so choosing it again asks again.
+            // Only an answer to the latest choice (`asked`): one to an earlier pick, still on its way, isn't.
             let gone = !displays.contains(where: { $0.id == chosenDisplay })
-            if chosenDisplay != 0, fitsDevice ? gone : showing != chosenDisplay {
+            if chosenDisplay != 0, fitsDevice ? gone : asked == chosenDisplay && showing != chosenDisplay {
                 chosenDisplay = 0
                 if !fitsDevice {
                     macStream?.relayout(layout())
@@ -1433,15 +1434,21 @@ final class ScreenModel: ObservableObject {
         if on != Self.fitsDeviceSetting { UserDefaults.standard.set(on, forKey: Self.fitsDeviceKey) }
         guard on != fitsDevice else { return }
         fitsDevice = on
+        // A display chosen before is forgotten: the Mac's own as it is means its main one.
+        chosenDisplay = 0
         macStream?.relayout(layout())
     }
 
     /// The user chose one of the Mac's own displays (`macDisplays`), as it is: for this view
     /// only, so a saved choice of a display in this device's shape is still there next time.
     func showDisplay(_ id: UInt32) {
-        guard let display = macDisplays.first(where: { $0.id == id }), fitted != .mac || id != shownDisplay else { return }
+        guard let display = macDisplays.first(where: { $0.id == id }) else { return }
         // The main one is asked for as 0, so it stays the main one if the Mac's main display changes.
-        chosenDisplay = display.main ? 0 : id
+        let request = display.main ? 0 : id
+        // Already asked for (whatever the Mac shows until it switches); in this device's shape, the
+        // Mac's own it showed instead because it couldn't make one.
+        if fitsDevice ? fitted == .mac && id == shownDisplay : request == chosenDisplay { return }
+        chosenDisplay = request
         fitsDevice = false
         macStream?.relayout(layout())
     }

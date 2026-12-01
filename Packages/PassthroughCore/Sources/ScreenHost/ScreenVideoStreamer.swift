@@ -167,10 +167,15 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     private var lastCursor: (x: UInt16, y: UInt16, visible: Bool)?
     private var lastShape: CursorImage?
     private var shapePending = false
-    /// The Mac's displays and the one showing, as last sent; the one the capture showing now is of (0: none of them).
-    private var displaysSent: (list: [ScreenVideoWire.Display], showing: UInt32)?
+    /// The Mac's displays and the one showing, as last sent; the one the capture showing now is of (0: none of them,
+    /// or the main one not yet known); whether that capture is of one the phone chose (`CaptureSource.own`).
+    private var displaysSent: (list: [ScreenVideoWire.Display], showing: UInt32, asked: UInt32)?
     private var shownDisplay: UInt32 = 0
+    private var shownChosen = false
     private var displaysPending = false
+    /// The display the phone last asked for (its hello's, as it sent it), told back with the list
+    /// so it can tell which of its requests the list answers.
+    private var askedDisplay: UInt32 = 0
     /// A `curtain` that came before capture was up.
     private var wantsCurtain: Bool?
     /// The Mac's displays are hidden for this phone (the Mac's last answer).
@@ -588,6 +593,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
             ptLog(.warning, "screen: a phone asked for a \(hello.width)×\(hello.height) display; showing the Mac's own")
             hello.fit = .mac
         }
+        askedDisplay = hello.display
         // Without a list to choose from (a screen pass's view): the main display.
         if displays == nil { hello.display = 0 }
         phoneCodecs = hello.codecs
@@ -618,8 +624,10 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
             await before?.value
             var fit = key.fit
             var source = CaptureSource.main(maxSide: max(key.width, key.height), scale: key.scale)
-            // Which of the Mac's displays this shows: the main one, unless the phone chose another that is there.
+            // Which of the Mac's displays this shows: the main one, unless the phone chose another
+            // that is there (`chosen`). 0 while the main one isn't known (`sendDisplays` looks again).
             var shown: UInt32 = 0
+            var chosen = false
             if fit == .device, let device {
                 do {
                     let display = Self.displaySize(key)
@@ -635,11 +643,13 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
                 await device?.close()
             }
             if fit == .mac, let displays {
-                // After the phone's display is gone, so the Mac's own are themselves again.
+                // After the phone's display is closed, so the Mac's own are themselves again (those
+                // still mirroring it while it goes are listed: `MacDisplays`).
                 let list = await displays.list()
                 if key.fit == .mac, key.display != 0, list.contains(where: { $0.id == key.display && !$0.main }) {
                     source = .own(key.display, maxSide: max(key.width, key.height), scale: key.scale)
                     shown = key.display
+                    chosen = true
                 } else {
                     if key.fit == .mac, key.display != 0, !list.contains(where: { $0.id == key.display }) {
                         ptLog(.warning, "screen: a phone asked for a display that isn't there; showing the main one")
@@ -647,6 +657,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
                     shown = list.first(where: \.main)?.id ?? 0
                 }
             }
+            // A display the phone asked for that this doesn't show (not there, or the main one).
+            let fellBackFrom = key.fit == .mac && !chosen ? key.display : 0
             do {
                 let info = try await capture.start(source, fps: key.fps, queue: queue, frame: { [weak self] buffer, changed in
                     self?.captured(buffer, changed: changed, generation: generation)
@@ -657,12 +669,13 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
                     // Gone meanwhile: nobody else will stop what just started.
                     guard let self else { return capture.stop() }
                     self.captureReady(capture, generation: generation, fit: fit, scale: key.scale, fps: key.fps,
-                                      width: info.width, height: info.height, display: info.display, shown: shown)
+                                      width: info.width, height: info.height, display: info.display, shown: shown, chosen: chosen,
+                                      fellBackFrom: fellBackFrom)
                 }
             } catch {
                 queue.async { [weak self] in
                     guard let self else { return }
-                    self.captureFailed(generation: generation, fit: fit, error: error)
+                    self.captureFailed(generation: generation, fit: fit, chosen: chosen, error: error)
                 }
             }
         }
@@ -678,8 +691,9 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
             capture = nil
             return
         }
-        // A display the phone chose was unplugged, or turned off: the main one, as if it had asked.
-        if fit == .mac, let chosen = wanted?.display, chosen != 0, shownDisplay == chosen {
+        // A display the phone chose (not the main one) was unplugged, or turned off: the main one,
+        // as if it had asked. The main display's capture ending ends the view, as it always has.
+        if fit == .mac, shownChosen, wanted?.display == shownDisplay {
             ptLog(.info, "screen: the display a phone was viewing is gone; showing the main one")
             retiring = capture
             capture = nil
@@ -690,7 +704,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         finish()
     }
 
-    private func captureFailed(generation: Int, fit: ScreenVideoWire.Fit, error: Error) {
+    private func captureFailed(generation: Int, fit: ScreenVideoWire.Fit, chosen: Bool, error: Error) {
         guard !stopped, generation == captureGeneration else { return }
         starting = false
         // The phone's display was made but can't be captured: the Mac's own, then.
@@ -701,7 +715,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
             return applyWanted()
         }
         // The display the phone chose can't be captured (it went as this started): the main one.
-        if fit == .mac, let chosen = wanted?.display, chosen != 0, applied?.display == chosen {
+        if fit == .mac, chosen, let display = applied?.display, wanted?.display == display {
             ptLog(.warning, "screen: can't capture the display a phone chose: \(error); showing the main one")
             wanted?.display = 0
             applied = nil
@@ -717,7 +731,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     }
 
     private func captureReady(_ new: FrameCapturing, generation: Int, fit: ScreenVideoWire.Fit, scale: Double, fps: Int,
-                              width: Int, height: Int, display: CGRect, shown: UInt32 = 0) {
+                              width: Int, height: Int, display: CGRect, shown: UInt32 = 0, chosen: Bool = false,
+                              fellBackFrom: UInt32 = 0) {
         guard !stopped, generation == captureGeneration else { return new.stop() }
         starting = false
         let old = capture ?? retiring
@@ -726,6 +741,13 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         shownGeneration = generation
         self.fit = fit
         shownDisplay = fit == .mac ? shown : 0
+        shownChosen = fit == .mac && chosen
+        // The display asked for isn't shown (it isn't there, or is the main one): the main one is
+        // what's wanted now, so the phone asking for that next doesn't start this capture again.
+        if fellBackFrom != 0 {
+            if wanted?.display == fellBackFrom { wanted?.display = 0 }
+            applied?.display = 0
+        }
         displayRect = display
         if let viewer { ScreenStreamDisplays.set(display, for: viewer.phoneID, by: self) }
         fullPixels = Double(width * height) / (scale * scale)
@@ -1042,15 +1064,17 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         guard !stopped, capture != nil, !starting else { return }
         // The display the phone chose is no longer listed (gone, or mirroring another) while its
         // capture goes on: the main one, as if it had asked. The list goes with that capture.
-        if fit == .mac, shownDisplay != 0, wanted?.display == shownDisplay, !list.contains(where: { $0.id == shownDisplay }) {
+        if fit == .mac, shownChosen, wanted?.display == shownDisplay, !list.contains(where: { $0.id == shownDisplay }) {
             ptLog(.info, "screen: the display a phone was viewing isn't listed any more; showing the main one")
             wanted?.display = 0
             applied = nil
             return applyWanted()
         }
-        if let displaysSent, displaysSent.list == list, displaysSent.showing == shownDisplay { return }
-        displaysSent = (list, shownDisplay)
-        write(ScreenVideoWire.encode(.displays(list, showing: shownDisplay)), frame: false)
+        // The main display wasn't known as this capture started (the phone's display was still going): now it is.
+        if fit == .mac, !shownChosen, shownDisplay == 0, let main = list.first(where: \.main) { shownDisplay = main.id }
+        if let displaysSent, displaysSent.list == list, displaysSent.showing == shownDisplay, displaysSent.asked == askedDisplay { return }
+        displaysSent = (list, shownDisplay, askedDisplay)
+        write(ScreenVideoWire.encode(.displays(list, showing: shownDisplay, asked: askedDisplay)), frame: false)
     }
 
     private func sendShape(_ shape: CursorImage?) {

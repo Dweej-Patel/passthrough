@@ -46,8 +46,9 @@ public final class ScreenVideoClient: @unchecked Sendable {
         case size(width: Int, height: Int)
         /// What the stream shows from now (the answer to each layout).
         case fitted(ScreenVideoWire.Fit)
-        /// The Mac's own displays, and the one the stream shows now (0 on a display made for this device).
-        case displays([ScreenVideoWire.Display], showing: UInt32)
+        /// The Mac's own displays, the one the stream shows now (0 on a display made for this device),
+        /// and the one this device last asked for (`Layout.display`), which `showing` answers.
+        case displays([ScreenVideoWire.Display], showing: UInt32, asked: UInt32)
         /// The Mac's pointer at (`x`, `y`), each 0…1 across the stream; or not on it.
         case cursor(x: Double, y: Double, visible: Bool)
         /// What the pointer looks like, `size` in stream pixels, its tip at `hotSpot` in them.
@@ -307,8 +308,8 @@ public final class ScreenVideoClient: @unchecked Sendable {
             emit(.soundPacket(packet))
         case let .fitted(fit):
             emit(.fitted(fit))
-        case let .displays(displays, showing):
-            emit(.displays(displays, showing: showing))
+        case let .displays(displays, showing, asked):
+            emit(.displays(displays, showing: showing, asked: asked))
         case let .viewers(names):
             emit(.viewers(names))
         case let .movedAway(name):
