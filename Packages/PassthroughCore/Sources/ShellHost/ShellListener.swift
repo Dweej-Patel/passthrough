@@ -1225,8 +1225,8 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         case ShellEnvelope.history:
             sendHistory()
         case ShellEnvelope.transcript:
-            guard let id = message.session else { return fail(.badRequest) }
-            sendTranscript(id, maxBytes: message.tail.map { min(max($0, 1), TranscriptStore.readLimit) } ?? TranscriptStore.readLimit)
+            guard let id = message.session else { return fail(.badRequest, ref: message.ref) }
+            sendTranscript(id, tail: message.tail.map { min(max($0, 1), TranscriptStore.readLimit) }, ref: message.ref)
         case ShellEnvelope.screen:
             guard gate?.screenAllowed(phoneID) == true else { return fail(.screenNotAllowed) }
             guard takeScreenView() else { return fail(.tooManyScreens) }
@@ -1494,16 +1494,20 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         return reply(count)
     }
 
-    /// Reads the transcript's end (at most `maxBytes`, with the terminal's
-    /// sizes) off the queue, then sends it a line at a time, each after the
-    /// previous one was taken by the network.
-    private func sendTranscript(_ id: String, maxBytes: Int) {
+    /// Reads the transcript's end (at most `TranscriptStore.readLimit`, or
+    /// `tail` bytes from the start of a line, with the terminal's sizes) off
+    /// the queue, then sends it a line at a time, each after the previous one
+    /// was taken by the network. Every line, and a refusal, carries `ref`.
+    private func sendTranscript(_ id: String, tail: Int?, ref: Int?) {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
-            let lines = (try? self.transcripts.replay(of: id, maxBytes: maxBytes))
-                .map { ShellReplay.transcriptLines(session: id, $0) }
+            // A tail reads a little more, so `ShellReplay.tail` can start it at a line.
+            let read = tail.map { min($0 + ShellReplay.lineSearch, TranscriptStore.readLimit) } ?? TranscriptStore.readLimit
+            let lines = (try? self.transcripts.replay(of: id, maxBytes: read))
+                .map { chunks in tail.map { ShellReplay.tail(chunks, maxBytes: $0) } ?? chunks }
+                .map { ShellReplay.transcriptLines(session: id, $0).map { line in var line = line; line.ref = ref; return line } }
             self.queue.async {
-                guard let lines else { return self.fail(.noSuchSession, session: id) }
+                guard let lines else { return self.fail(.noSuchSession, session: id, ref: ref) }
                 self.sendTranscript(lines[...])
             }
         }

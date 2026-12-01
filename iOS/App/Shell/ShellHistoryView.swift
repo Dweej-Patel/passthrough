@@ -336,8 +336,8 @@ final class ReplayTerminalContainer: UIScrollView {
     /// Exactly the grid's size (a little over, so SwiftTerm's own sizing from
     /// the frame lands on the same grid), or the whole view without sizes.
     private func place() {
-        // What shows around the grid is the terminal's own background (a Mac window's colours, say).
-        if let background = terminal.backgroundColor, backgroundColor != background { backgroundColor = background }
+        // A glance shows the terminal's own background around the grid (a Mac window's colours, say).
+        if glance, let background = terminal.backgroundColor, backgroundColor != background { backgroundColor = background }
         if glance, fixedGrid {
             let size = terminal.getOptimalFrameSize().size
             let frame = CGRect(x: 0, y: -shift, width: size.width + 0.5, height: size.height + 0.5)

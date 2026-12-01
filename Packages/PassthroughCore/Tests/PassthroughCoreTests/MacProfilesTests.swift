@@ -64,6 +64,13 @@ final class MacProfilesTests: XCTestCase {
         XCTAssertNil(names.byMac["m1"])
     }
 
+    func testSessionNameCleaning() {
+        XCTAssertEqual(ShellSessionNames.cleaned("deploy\r\nbox"), "deploy box")
+        XCTAssertEqual(ShellSessionNames.cleaned("a\n\n\nb"), "a b")
+        XCTAssertEqual(ShellSessionNames.cleaned("  tab\there\u{7}  "), "tabhere")
+        XCTAssertEqual(ShellSessionNames.cleaned(String(repeating: "x", count: 80)).count, ShellSessionNames.maxLength)
+    }
+
     func testSessionNamesPruned() {
         var names = ShellSessionNames()
         names.rename("s1", on: "m1", to: "a", title: "t")
