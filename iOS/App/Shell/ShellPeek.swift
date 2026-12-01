@@ -111,19 +111,23 @@ extension View {
 private struct ShellRenamePrompt: ViewModifier {
     let shell: ShellModel
     @Binding var session: ShellSessionInfo?
+    /// The session the alert is up for. Set together with `name`, so the
+    /// field never opens on a name left from the session renamed before.
+    @State private var editing: ShellSessionInfo?
     @State private var name = ""
 
     func body(content: Content) -> some View {
         content
             .onChange(of: session?.id) { _, _ in
                 if let session { name = shell.title(of: session) }
+                editing = session
             }
-            .alert("Rename shell", isPresented: Binding(get: { session != nil }, set: { if !$0 { session = nil } }),
-                   presenting: session) { session in
+            .alert("Rename shell", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil; session = nil } }),
+                   presenting: editing) { session in
                 TextField(session.title, text: $name)
                     .autocorrectionDisabled()
                 Button("Cancel", role: .cancel) {}
-                Button("Save") { shell.rename(session.id, to: name) }
+                Button("Save") { shell.rename(session.id, to: name, title: session.title) }
             } message: { session in
                 Text("Only this \(ThisDevice.name) shows this name. Clear it to go back to \u{201C}\(session.title)\u{201D}.")
             }

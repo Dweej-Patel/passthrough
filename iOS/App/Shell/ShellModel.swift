@@ -205,9 +205,11 @@ final class ShellModel: ObservableObject {
     private var reattachIfRefused = false
     private var browser: NWBrowser?
     private var browseResults: [NWEndpoint] = []
-    /// The transcript request in flight; `token` tells it from a later request for the same session.
-    private var pendingTranscript: (id: String, token: UUID, replay: ShellReplay.Collector,
+    /// The transcript request in flight; `ref` tells it, and its pieces, from
+    /// an earlier request for the same session (a peek, say) still arriving.
+    private var pendingTranscript: (id: String, ref: Int, replay: ShellReplay.Collector,
                                     continuation: CheckedContinuation<[ShellReplayChunk]?, Never>)?
+    private var lastTranscriptRef = 0
     private var observers: [NSObjectProtocol] = []
     private var watcherChanges: AnyCancellable?
     /// Notices turned on or off, or a new device token: the Mac connected now hears.
@@ -787,9 +789,9 @@ final class ShellModel: ObservableObject {
 
     /// Names a session of the selected Mac on this phone; an empty name, or the
     /// Mac's own title, goes back to the Mac's title.
-    func rename(_ id: String, to name: String) {
+    /// `title` is the Mac's own title for it.
+    func rename(_ id: String, to name: String, title: String) {
         guard let mac = clientMacID ?? selectedMacID else { return }
-        let title = sessions.first { $0.id == id }?.title ?? history.first { $0.id == id }?.title ?? ""
         sessionNames.rename(id, on: mac, to: name, title: title)
         saveSessionNames()
     }
@@ -881,14 +883,15 @@ final class ShellModel: ObservableObject {
         #endif
         guard let client else { return nil }
         finishTranscript(nil)
-        let token = UUID()
+        lastTranscriptRef += 1
+        let ref = lastTranscriptRef
         return await withCheckedContinuation { continuation in
-            pendingTranscript = (id, token, ShellReplay.Collector(), continuation)
-            client.requestTranscript(id, tail: tail)
+            pendingTranscript = (id, ref, ShellReplay.Collector(), continuation)
+            client.requestTranscript(id, tail: tail, ref: ref)
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(30))
                 // Only this request's timer ends it, not an earlier one for the same session.
-                guard let self, self.pendingTranscript?.token == token else { return }
+                guard let self, self.pendingTranscript?.ref == ref else { return }
                 self.finishTranscript(nil)
             }
         }
@@ -998,8 +1001,8 @@ final class ShellModel: ObservableObject {
                 names.keep(Set(entries.map(\.id) + sessions.map(\.id)), on: mac)
                 if names != sessionNames { sessionNames = names; saveSessionNames() }
             }
-        case let .transcriptResize(session, cols, rows):
-            guard pendingTranscript?.id == session else { return }
+        case let .transcriptResize(session, cols, rows, ref):
+            guard isPendingTranscript(session, ref: ref) else { return }
             pendingTranscript?.replay.add(Data(), cols: cols, rows: rows)
         case let .uploaded(id, path, reason):
             if let path { return finishUpload(id, .success(path)) }
@@ -1008,8 +1011,8 @@ final class ShellModel: ObservableObject {
             case ShellUpload.tooLarge: finishUpload(id, .failure(.tooLarge))
             default: finishUpload(id, .failure(.failed))
             }
-        case let .transcript(session, data, done):
-            guard pendingTranscript?.id == session else { return }
+        case let .transcript(session, data, done, ref):
+            guard isPendingTranscript(session, ref: ref) else { return }
             pendingTranscript?.replay.add(data)
             if done { finishTranscript(pendingTranscript?.replay.chunks) }
         case .failed(.badRequest, nil) where timelineLoading:
@@ -1121,6 +1124,13 @@ final class ShellModel: ObservableObject {
 
     private func finishUpload(_ id: String, _ result: Result<String, UploadFailure>) {
         pendingUploads.removeValue(forKey: id)?.resume(returning: result)
+    }
+
+    /// A piece of the transcript in flight: its session, and its `ref` when the
+    /// host echoes one (a PC's host doesn't yet; its pieces match by session).
+    private func isPendingTranscript(_ session: String, ref: Int?) -> Bool {
+        guard let pending = pendingTranscript, pending.id == session else { return false }
+        return ref.map { $0 == pending.ref } ?? true
     }
 
     private func finishTranscript(_ replay: [ShellReplayChunk]?) {

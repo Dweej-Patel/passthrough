@@ -41,6 +41,15 @@ final class ShellReplayTests: XCTestCase {
         XCTAssertEqual(ShellReplay.tail(chunks, maxBytes: recent.count), [.resize(cols: 48, rows: 20), .output(recent)])
     }
 
+    /// With no line break near the cut, the tail starts at a whole UTF-8 character.
+    func testTailWithoutANearbyLineStartsAtACharacter() {
+        let line = Data(String(repeating: "\u{2500}", count: 3000).utf8)   // 3 bytes each, no newline
+        let tail = ShellReplay.tail([.output(line)], maxBytes: 100)
+        guard case let .output(data)? = tail.first else { return XCTFail("no output") }
+        XCTAssertEqual(data.count, 99)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), String(repeating: "\u{2500}", count: 33))
+    }
+
     func testTailWithoutSizes() {
         let chunks: [ShellReplayChunk] = [.output(Data("one\ntwo\n".utf8))]
         XCTAssertEqual(ShellReplay.tail(chunks, maxBytes: 5), [.output(Data("two\n".utf8))])

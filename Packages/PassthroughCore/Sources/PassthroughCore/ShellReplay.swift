@@ -97,9 +97,13 @@ public enum ShellReplay {
         return lines
     }
 
+    /// How far past a tail's cut `tail` looks for the start of a line.
+    public static let lineSearch = 4096
+
     /// The end of a replay, for a glance at a session: at most `maxBytes` of
-    /// its last output (from the start of a line, if one begins within 4 KiB
-    /// of the cut), after the size that output was drawn at. Whole when it fits.
+    /// its last output (from the start of a line, if one begins within
+    /// `lineSearch` bytes of the cut, else of a UTF-8 character), after the
+    /// size that output was drawn at. Whole when it fits.
     public static func tail(_ chunks: [ShellReplayChunk], maxBytes: Int) -> [ShellReplayChunk] {
         var budget = max(0, maxBytes)
         var start = chunks.endIndex
@@ -110,7 +114,11 @@ public enum ShellReplay {
             guard case let .output(data) = chunks[index] else { continue }
             if data.count <= budget { budget -= data.count; continue }
             var cut = data.endIndex - budget
-            if let newline = data[cut..<min(data.endIndex, cut + 4096)].firstIndex(of: 0x0A) { cut = newline + 1 }
+            if let newline = data[cut..<min(data.endIndex, cut + lineSearch)].firstIndex(of: 0x0A) {
+                cut = newline + 1
+            } else {
+                while cut < data.endIndex, data[cut] & 0xC0 == 0x80 { cut += 1 }
+            }
             cutFirst = .output(Data(data[cut...]))
             budget = 0
         }

@@ -146,10 +146,13 @@ public final class ShellClient: @unchecked Sendable {
         /// Another connection took the session over.
         case detached(session: String)
         case history([ShellHistoryEntry])
-        case transcript(session: String, Data, done: Bool)
+        /// `ref`: the one the request carried (`requestTranscript`), so a
+        /// phone can tell two requests for the same session apart; nil from a
+        /// host that doesn't echo it.
+        case transcript(session: String, Data, done: Bool, ref: Int?)
         /// The recorded terminal took this size here: the `transcript` data that
         /// follows was drawn for it. Comes first, then wherever the size changed.
-        case transcriptResize(session: String, cols: Int, rows: Int)
+        case transcriptResize(session: String, cols: Int, rows: Int, ref: Int?)
         /// The Mac refused something; after `.notAuthorized` the connection closes.
         /// `session` is the one the refused request named, if it named one.
         case failed(ShellError, session: String?)
@@ -625,10 +628,13 @@ public final class ShellClient: @unchecked Sendable {
     }
 
     /// Asks for a session's recorded output; `tail` (bytes) asks for its end only.
-    public func requestTranscript(_ session: String, tail: Int? = nil) {
+    /// `ref` comes back on every piece (and on a refusal), to tell this request
+    /// from an earlier one for the same session still arriving.
+    public func requestTranscript(_ session: String, tail: Int? = nil, ref: Int? = nil) {
         var m = ShellEnvelope(t: ShellEnvelope.transcript)
         m.session = session
         m.tail = tail
+        m.ref = ref
         command(m)
     }
 
@@ -948,9 +954,9 @@ public final class ShellClient: @unchecked Sendable {
         case ShellEnvelope.transcriptData:
             guard let id = message.session, let data = message.data.flatMap({ Data(base64Encoded: $0) }) else { return }
             if let cols = message.cols, let rows = message.rows, ShellReplay.isValid(cols: cols, rows: rows) {
-                emit(.transcriptResize(session: id, cols: cols, rows: rows))
+                emit(.transcriptResize(session: id, cols: cols, rows: rows, ref: message.ref))
             }
-            emit(.transcript(session: id, data, done: message.done ?? false))
+            emit(.transcript(session: id, data, done: message.done ?? false, ref: message.ref))
         case ShellEnvelope.uploadReady:
             if let id = message.upload { sendUpload(id) }
         case ShellEnvelope.uploaded:

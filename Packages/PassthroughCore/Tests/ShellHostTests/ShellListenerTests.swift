@@ -652,10 +652,10 @@ final class ShellListenerTests: XCTestCase {
         }], timeout: 5)
         c.requestTranscript(id)
         wait(for: [probe.expect(self, "transcript done") { events in
-            events.contains { if case .transcript(id, _, true) = $0 { return true } else { return false } }
+            events.contains { if case .transcript(id, _, true, _) = $0 { return true } else { return false } }
         }], timeout: 5)
         let text = probe.events.get().reduce(Data()) { acc, e in
-            if case .transcript(id, let d, _) = e { return acc + d } else { return acc }
+            if case .transcript(id, let d, _, _) = e { return acc + d } else { return acc }
         }
         XCTAssertTrue(String(decoding: text, as: UTF8.self).contains("hist-42\r\n"))
         c.requestTranscript("no-such-session")
@@ -727,16 +727,25 @@ final class ShellListenerTests: XCTestCase {
         c.input(Data("echo first-$((6*7)); i=0; while [ $i -lt 400 ]; do echo filler-$i-xxxxxxxxxxxxxxxxxxxx; i=$((i+1)); done; echo last-$((6*7))\nexit\n".utf8))
         wait(for: [probe.expect(self, "ended") { $0.contains { if case .ended(id, _) = $0 { return true } else { return false } } }],
              timeout: 20)
-        c.requestTranscript(id, tail: 2048)
-        wait(for: [probe.expect(self, "transcript done") { events in
-            events.contains { if case .transcript(id, _, true) = $0 { return true } else { return false } }
+        // Two requests for the same session at once: each piece names the one it answers.
+        c.requestTranscript(id, ref: 1)
+        c.requestTranscript(id, tail: 2048, ref: 2)
+        wait(for: [probe.expect(self, "both transcripts done") { events in
+            Set(events.compactMap { if case .transcript(id, _, true, let ref) = $0 { return ref } else { return nil } }) == [1, 2]
         }], timeout: 5)
         let text = probe.events.get().reduce(Data()) { acc, e in
-            if case .transcript(id, let d, _) = e { return acc + d } else { return acc }
+            if case .transcript(id, let d, _, 2) = e { return acc + d } else { return acc }
         }
         XCTAssertLessThanOrEqual(text.count, 2048)
         XCTAssertTrue(String(decoding: text, as: UTF8.self).contains("last-42\r\n"))
         XCTAssertFalse(String(decoding: text, as: UTF8.self).contains("first-42\r\n"))
+        // The host starts a tail at a line, not partway through one.
+        XCTAssertTrue(String(decoding: text, as: UTF8.self).hasPrefix("filler-"), String(decoding: text.prefix(40), as: UTF8.self))
+        let whole = probe.events.get().reduce(Data()) { acc, e in
+            if case .transcript(id, let d, _, 1) = e { return acc + d } else { return acc }
+        }
+        XCTAssertTrue(String(decoding: whole, as: UTF8.self).contains("first-42\r\n"))
+        XCTAssertFalse(probe.events.get().contains { if case .transcript(_, _, _, nil) = $0 { return true } else { return false } })
     }
 
     /// Output larger than one chunk arrives in several `output` lines and in full.
