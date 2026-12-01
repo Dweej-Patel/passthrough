@@ -1302,10 +1302,13 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
 
     /// A file being received (`upload`), written as its pieces arrive.
     private struct Upload {
+        let folder: PasteFolder
         let url: URL
         let handle: FileHandle
         let size: Int
         var written = 0
+        /// When a piece last arrived: one the phone stopped sending is dropped after `ShellUpload.stall`.
+        var heard = DispatchTime.now()
     }
 
     private var uploads: [String: Upload] = [:]
@@ -1321,10 +1324,11 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         guard uploads.count < ShellUpload.maxInFlight, let folder = gate?.pasteFolder.get() else { return uploaded(id, reason: ShellUpload.busy) }
         do {
             let (url, handle) = try folder.create(extension: ext)
-            uploads[id] = Upload(url: url, handle: handle, size: size)
+            uploads[id] = Upload(folder: folder, url: url, handle: handle, size: size)
             var reply = ShellEnvelope(t: ShellEnvelope.uploadReady)
             reply.upload = id
             send(reply)
+            watchUpload(id, after: ShellUpload.stall)
         } catch {
             ptLog(.warning, "shell: couldn't save a pasted file: \(error.localizedDescription)")
             uploaded(id, reason: ShellUpload.failed)
@@ -1343,6 +1347,7 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
             return dropUpload(id, reason: ShellUpload.failed)
         }
         upload.written += data.count
+        upload.heard = .now()
         uploads[id] = upload
         // Taken: the phone sends one more piece for each (`ShellUpload.window`).
         guard message.done == true else {
@@ -1353,7 +1358,8 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         guard upload.written == upload.size else { return dropUpload(id, reason: ShellUpload.badRequest) }
         try? upload.handle.close()
         uploads[id] = nil
-        gate?.pasteFolder.get().prune()
+        upload.folder.finished(upload.url)
+        upload.folder.prune()
         gate?.event("\(label) pasted a file")
         uploaded(id, path: upload.url.path)
     }
@@ -1363,7 +1369,19 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         guard let upload = uploads.removeValue(forKey: id) else { return }
         try? upload.handle.close()
         try? FileManager.default.removeItem(at: upload.url)
+        upload.folder.finished(upload.url)
         if let reason { uploaded(id, reason: reason) }
+    }
+
+    /// Drops an upload the phone has sent nothing more of for `ShellUpload.stall`
+    /// (it gave up too), so it doesn't hold a slot and a file until the connection ends.
+    private func watchUpload(_ id: String, after delay: TimeInterval) {
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, let upload = self.uploads[id] else { return }
+            let quiet = Double(DispatchTime.now().uptimeNanoseconds - upload.heard.uptimeNanoseconds) / 1e9
+            guard quiet >= ShellUpload.stall else { return self.watchUpload(id, after: ShellUpload.stall - quiet) }
+            self.dropUpload(id, reason: ShellUpload.failed)
+        }
     }
 
     private func uploaded(_ id: String, path: String? = nil, reason: String? = nil) {

@@ -11,6 +11,8 @@ public final class PasteFolder: @unchecked Sendable {
     public let keep: Int
     public let keepBytes: Int
     private let lock = NSLock()
+    /// Names of files still being written (`create` until `finished`): pruning leaves them alone.
+    private var writing: Set<String> = []
 
     public init(directory: URL = PasteFolder.defaultDirectory(), keep: Int = 30, keepBytes: Int = 256 << 20) {
         self.directory = directory
@@ -37,12 +39,21 @@ public final class PasteFolder: @unchecked Sendable {
             // `createFile` would replace a file already there.
             guard !fm.fileExists(atPath: url.path),
                   fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { continue }
-            return (url, try FileHandle(forWritingTo: url))
+            let handle = try FileHandle(forWritingTo: url)
+            writing.insert(url.lastPathComponent)
+            return (url, handle)
         }
         throw CocoaError(.fileWriteFileExists)
     }
 
-    /// Drops all but the newest `keep` files, and older ones past `keepBytes` in all.
+    /// A file from `create` is written (or removed): pruning may take it from now on.
+    func finished(_ url: URL) {
+        lock.lock(); defer { lock.unlock() }
+        writing.remove(url.lastPathComponent)
+    }
+
+    /// Drops all but the newest `keep` files, and older ones past `keepBytes` in
+    /// all; never one still being written.
     func prune() {
         lock.lock(); defer { lock.unlock() }
         let fm = FileManager.default
@@ -56,6 +67,7 @@ public final class PasteFolder: @unchecked Sendable {
         var total = 0
         for (index, file) in newestFirst.enumerated() {
             total += file.size
+            guard !writing.contains(file.url.lastPathComponent) else { continue }
             if index >= keep || (index > 0 && total > keepBytes) { try? fm.removeItem(at: file.url) }
         }
     }

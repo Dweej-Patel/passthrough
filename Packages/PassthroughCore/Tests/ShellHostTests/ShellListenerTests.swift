@@ -719,16 +719,24 @@ final class ShellListenerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: try XCTUnwrap(path))), image)
     }
 
-    /// Past `keepBytes`, older files go, but never the newest.
+    /// Past `keepBytes`, older files go, but never the newest, nor one still being written.
     func testPasteFolderKeepsAtMostKeepBytes() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("paste-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let paste = PasteFolder(directory: folder, keep: 10, keepBytes: 10)
+        let (unfinished, open) = try paste.create(extension: "png")
+        try open.write(contentsOf: Data(count: 6))
         for _ in 0..<3 {
-            let (_, handle) = try paste.create(extension: "png")
+            let (url, handle) = try paste.create(extension: "png")
             try handle.write(contentsOf: Data(count: 6))
             try handle.close()
+            paste.finished(url)
         }
+        paste.prune()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unfinished.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 2)
+        try open.close()
+        paste.finished(unfinished)
         paste.prune()
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1)
         let big = PasteFolder(directory: folder, keep: 10, keepBytes: 0)

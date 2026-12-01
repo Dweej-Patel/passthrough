@@ -621,7 +621,7 @@ public final class ShellClient: @unchecked Sendable {
             guard active else { return emit(.uploaded(id: id, path: nil, reason: ShellUpload.failed)) }
             uploadsWaiting[id] = OutgoingUpload(data: data)
             enqueue(m)
-            watchUpload(id)
+            watchUpload(id, after: ShellUpload.stall)
         }
         return id
     }
@@ -650,11 +650,11 @@ public final class ShellClient: @unchecked Sendable {
     }
 
     /// Gives up on an upload the host hasn't taken more of for `ShellUpload.stall`.
-    private func watchUpload(_ id: String) {
-        work.asyncAfter(deadline: .now() + ShellUpload.stall) { [weak self] in
+    private func watchUpload(_ id: String, after delay: TimeInterval) {
+        work.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, let upload = self.uploadsWaiting[id] else { return }
             let quiet = Double(DispatchTime.now().uptimeNanoseconds - upload.heard.uptimeNanoseconds) / 1e9
-            guard quiet >= ShellUpload.stall else { return self.watchUpload(id) }
+            guard quiet >= ShellUpload.stall else { return self.watchUpload(id, after: ShellUpload.stall - quiet) }
             self.uploadsWaiting[id] = nil
             self.emit(.uploaded(id: id, path: nil, reason: ShellUpload.failed))
         }
