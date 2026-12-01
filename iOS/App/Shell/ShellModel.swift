@@ -634,6 +634,7 @@ final class ShellModel: ObservableObject {
             return
         }
         if clientMacID != credential.macID { switchSessions(to: credential.macID) }
+        failPendingUploads()
         generation += 1
         let gen = generation
         clientTriesIroh = connectMode == .automatic && credential.irohID.map(IrohInfo.isValidID) == true
@@ -1007,7 +1008,6 @@ final class ShellModel: ObservableObject {
         case let .uploaded(id, path, reason):
             if let path { return finishUpload(id, .success(path)) }
             switch reason {
-            case "unsupported": finishUpload(id, .failure(.unsupported))
             case ShellUpload.tooLarge: finishUpload(id, .failure(.tooLarge))
             default: finishUpload(id, .failure(.failed))
             }
@@ -1098,7 +1098,9 @@ final class ShellModel: ObservableObject {
 
     /// Why a file couldn't be pasted (`upload`).
     enum UploadFailure: Error, Equatable {
-        case notConnected, unsupported, tooLarge, failed
+        /// `unsupported`: the host isn't a Mac. `switched`: saved, but the user moved
+        /// to another shell before its path could be pasted.
+        case notConnected, unsupported, tooLarge, failed, switched
     }
 
     /// Files sent to paste, waiting for the host's answer.
@@ -1111,15 +1113,19 @@ final class ShellModel: ObservableObject {
         if Self.demoState != nil { return .success("/Users/me/Library/Caches/com.nerdevs.passthrough/Pasted/pasted-demo.png") }
         #endif
         guard let client, reach == .ready else { return .failure(.notConnected) }
+        // Only a Mac's host takes pasted files so far.
+        guard kind(of: clientMacID) == .mac else { return .failure(.unsupported) }
         guard data.count <= RemoteShell.maxUpload else { return .failure(.tooLarge) }
+        // The client gives up on one the host stops taking (`ShellUpload.stall`), or when the connection ends.
         return await withCheckedContinuation { continuation in
             let id = client.upload(data, name: name)
             pendingUploads[id] = continuation
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(120))
-                self?.finishUpload(id, .failure(.failed))
-            }
         }
+    }
+
+    /// A connection being replaced: its client's answers are no longer heard.
+    private func failPendingUploads() {
+        for id in Array(pendingUploads.keys) { finishUpload(id, .failure(.failed)) }
     }
 
     private func finishUpload(_ id: String, _ result: Result<String, UploadFailure>) {
@@ -1141,6 +1147,7 @@ final class ShellModel: ObservableObject {
 
     /// Ends the connection without touching tabs, so a later `connect` re-attaches.
     private func dropConnection() {
+        failPendingUploads()
         generation += 1
         client?.disconnect()
         client = nil

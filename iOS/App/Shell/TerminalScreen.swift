@@ -132,7 +132,7 @@ final class ShellTerminalController: ObservableObject {
     /// was saved at, as dropping the file on a terminal there would: Claude
     /// Code attaches it, a shell gets its path.
     private func pasteImage() {
-        guard !sendingImage else { return }
+        guard !sendingImage, let target = shown, shell.activeSession == target else { return }
         guard let image = ClipboardImage.read() else { return showImageProblem(.failed) }
         sendingImage = true
         imageProblem = nil
@@ -141,7 +141,10 @@ final class ShellTerminalController: ObservableObject {
             let result = await self.shell.upload(image.data, name: image.name)
             self.sendingImage = false
             switch result {
-            case let .success(path): self.driver.view.pasteText(path)
+            case let .success(path):
+                // Only into the session it was pasted in: the terminal is shared by every tab.
+                guard self.shown == target, self.shell.activeSession == target else { return self.showImageProblem(.switched) }
+                self.driver.view.pasteText(path)
             case let .failure(problem): self.showImageProblem(problem)
             }
         }
@@ -477,7 +480,8 @@ struct TerminalScreen: View {
     private func imageMessage(_ problem: ShellModel.UploadFailure) -> String {
         switch problem {
         case .notConnected: "Connect to \(macName) to paste an image."
-        case .unsupported: "\(macName) needs a newer Passthrough to take pasted images."
+        case .unsupported: "\(macName) can't take pasted images yet."
+        case .switched: "The image arrived after you switched shells, so it wasn't pasted."
         case .tooLarge: "That image is too large to paste (32 MB at most)."
         case .failed: "Couldn't paste the image. Try again."
         }

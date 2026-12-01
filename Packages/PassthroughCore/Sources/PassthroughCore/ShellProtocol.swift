@@ -47,6 +47,10 @@ public enum ShellUpload {
     public static let extensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic"]
     /// Most uploads one connection has unfinished at once.
     public static let maxInFlight = 2
+    /// Most `uploadData` pieces a phone sends ahead of the host's `uploadReady` for them.
+    public static let window = 4
+    /// Seconds a phone waits for the host to take more of an upload before giving up on it.
+    public static let stall: TimeInterval = 30
     /// `uploaded` reasons: over `RemoteShell.maxUpload`, too many at once, couldn't save, or not well formed.
     public static let tooLarge = "too_large"
     public static let busy = "busy"

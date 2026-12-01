@@ -2,17 +2,20 @@ import Foundation
 import PassthroughCore
 
 /// Where files a phone pastes into a session (`upload`) are saved: one
-/// folder of the Mac user's own, holding the newest `keep`. A pasted path is
-/// read by whatever runs in the session (Claude Code attaches the image), so
-/// a file stays a while after its paste.
+/// folder of the Mac user's own, holding the newest `keep`, and no more than
+/// `keepBytes` in all (the newest file always stays). A pasted path is read
+/// by whatever runs in the session (Claude Code attaches the image), so a
+/// file stays a while after its paste.
 public final class PasteFolder: @unchecked Sendable {
     public let directory: URL
     public let keep: Int
+    public let keepBytes: Int
     private let lock = NSLock()
 
-    public init(directory: URL = PasteFolder.defaultDirectory(), keep: Int = 30) {
+    public init(directory: URL = PasteFolder.defaultDirectory(), keep: Int = 30, keepBytes: Int = 256 << 20) {
         self.directory = directory
         self.keep = max(1, keep)
+        self.keepBytes = max(0, keepBytes)
     }
 
     /// `~/Library/Caches/<identifier>/Pasted`: no spaces, so a pasted path needs no quoting.
@@ -39,15 +42,22 @@ public final class PasteFolder: @unchecked Sendable {
         throw CocoaError(.fileWriteFileExists)
     }
 
-    /// Drops all but the newest `keep` files.
+    /// Drops all but the newest `keep` files, and older ones past `keepBytes` in all.
     func prune() {
         lock.lock(); defer { lock.unlock() }
         let fm = FileManager.default
-        guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey],
+        let keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey]
+        guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys),
                                                      options: [.skipsHiddenFiles]) else { return }
-        guard files.count > keep else { return }
-        let dated = files.map { ($0, (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) }
-        for (url, _) in dated.sorted(by: { $0.1 > $1.1 }).dropFirst(keep) { try? fm.removeItem(at: url) }
+        let newestFirst = files.map { url in
+            let values = try? url.resourceValues(forKeys: keys)
+            return (url: url, date: values?.creationDate ?? .distantPast, size: values?.fileSize ?? 0)
+        }.sorted { $0.date > $1.date }
+        var total = 0
+        for (index, file) in newestFirst.enumerated() {
+            total += file.size
+            if index >= keep || (index > 0 && total > keepBytes) { try? fm.removeItem(at: file.url) }
+        }
     }
 
     private static let stamp: DateFormatter = {

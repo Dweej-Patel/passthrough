@@ -1312,7 +1312,9 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
 
     private func beginUpload(_ message: ShellEnvelope) {
         guard let id = message.upload, ShellUpload.isValidID(id) else { return fail(.badRequest) }
-        guard uploads[id] == nil, let ext = message.name.flatMap(ShellUpload.fileExtension), let size = message.size, size > 0 else {
+        // The same id again: the phone has lost track of the first, so both end, and both sides agree.
+        guard uploads[id] == nil else { return dropUpload(id, reason: ShellUpload.badRequest) }
+        guard let ext = message.name.flatMap(ShellUpload.fileExtension), let size = message.size, size > 0 else {
             return uploaded(id, reason: ShellUpload.badRequest)
         }
         guard size <= RemoteShell.maxUpload else { return uploaded(id, reason: ShellUpload.tooLarge) }
@@ -1342,7 +1344,12 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         }
         upload.written += data.count
         uploads[id] = upload
-        guard message.done == true else { return }
+        // Taken: the phone sends one more piece for each (`ShellUpload.window`).
+        guard message.done == true else {
+            var reply = ShellEnvelope(t: ShellEnvelope.uploadReady)
+            reply.upload = id
+            return send(reply)
+        }
         guard upload.written == upload.size else { return dropUpload(id, reason: ShellUpload.badRequest) }
         try? upload.handle.close()
         uploads[id] = nil
