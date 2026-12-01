@@ -293,7 +293,7 @@ public enum ScreenVideoWire {
             payload.append(u32: showing)
             payload.append(UInt8(kept.count))
             for display in kept {
-                let name = Data(String(display.name.prefix(64)).utf8.prefix(255))
+                let name = Data(wholeCharacters(of: String(display.name.prefix(64)), maxBytes: 255).utf8)
                 payload.append(u32: display.id); payload.append(display.main ? 1 : 0)
                 payload.append(UInt8(name.count)); payload.append(name)
             }
@@ -391,6 +391,19 @@ public enum ScreenVideoWire {
         }
         if !piece.isEmpty { pieces.append(piece) }
         return pieces
+    }
+
+    /// `text`'s first characters, whole, in at most `maxBytes` of UTF-8: never part of one.
+    static func wholeCharacters(of text: String, maxBytes: Int) -> String {
+        guard text.utf8.count > maxBytes else { return text }
+        var kept = "", bytes = 0
+        for character in text {
+            let size = character.utf8.count
+            guard bytes + size <= maxBytes else { break }
+            kept.append(character)
+            bytes += size
+        }
+        return kept
     }
 
     /// The most a payload of message type `type` from `sender` may be.

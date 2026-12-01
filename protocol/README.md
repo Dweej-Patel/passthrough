@@ -703,12 +703,16 @@ Mac → phone:
   buffer (it starts once 80 ms wait; over 400 ms the oldest are dropped).
 - `13` displays: showing u32, count u8, then for each of the Mac's own
   displays: id u32, flags u8 (bit 0: the main display), name length u8,
-  name (UTF-8, at most 64 characters); at most 16, the main one first.
+  name (UTF-8, at most 64 characters and 255 bytes, cut between
+  characters); at most 16, the main one first.
   The displays the phone can ask to see (`hello`'s display), and the one
   the stream shows now (0 on a display made for the phone). Not listed:
-  the display made for a phone, and one that mirrors another of the Mac's
-  own. Sent after `fitted` with each new capture, and when the list or the
-  one showing changes (the Mac looks every 2 s). A screen pass's view gets
+  a display made for a phone, and one that mirrors another (except this
+  view's own display made for the phone, which goes when one of them is
+  asked for). Sent after `fitted` with each new capture, and when the list
+  or the one showing changes (the Mac looks every 2 s, not while a capture
+  starts). If the display the phone chose is no longer listed, the Mac
+  goes back to its main one, as when the phone asks for 0. A screen pass's view gets
   none and always sees the main display. A Mac from before this sends
   none; a viewer that doesn't know the type skips it.
 

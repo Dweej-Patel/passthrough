@@ -84,6 +84,15 @@ final class ScreenVideoWireTests: XCTestCase {
         XCTAssertEqual(try reader.append(bytes), [.hello(.init(width: 640, height: 400))])
     }
 
+    /// A display's long name is cut to whole characters, never part of one.
+    func testALongDisplayNameIsCutOnWholeCharacters() throws {
+        let family = "👨‍👩‍👧‍👦"   // one character, 25 bytes of UTF-8
+        let long = String(repeating: family, count: 20)
+        var reader = ScreenVideoWire.Reader()
+        let decoded = try reader.append(ScreenVideoWire.encode(.displays([.init(id: 3, name: long)], showing: 3)))
+        XCTAssertEqual(decoded, [.displays([.init(id: 3, name: String(repeating: family, count: 10))], showing: 3)])
+    }
+
     func testSkipsUnknownTypesAndRefusesHugeOnes() throws {
         var reader = ScreenVideoWire.Reader()
         let unknown = Data([200, 0, 0, 0, 2, 9, 9])
@@ -755,6 +764,51 @@ final class ScreenVideoStreamerTests: XCTestCase {
         waitUntil("asked") { capture.sources.get().count == starts + 1 }
         XCTAssertEqual(capture.sources.get().last, .main(maxSide: 640, scale: 1))
         XCTAssertEqual(said().last?.1, 1)
+    }
+
+    /// The display the phone chose stops being listed while its capture goes on (it mirrors
+    /// another now, say): the stream goes back to the main one, as when it is unplugged.
+    func testAChosenDisplayNoLongerListedGoesBackToTheMainOne() {
+        let capture = FakeCapture(width: 640, height: 400)
+        let displays = FakeDisplays()
+        let builtIn = ScreenVideoWire.Display(id: 1, name: "Built-in Display", main: true)
+        let second = ScreenVideoWire.Display(id: 2, name: "Studio Display")
+        displays.all.set([builtIn, second])
+        let streamer = ScreenVideoStreamer(capture: { capture }, input: { _ in RecordingInput() }, displays: displays, cursor: FakeCursor())
+        let (mac, phone) = MemoryPipe.pair()
+        streamer.start(stream: mac, initialBytes: Data()) {}
+        addTeardownBlock { streamer.stop() }
+        let events = Locked<[ScreenVideoClient.Event]>([])
+        let client = ScreenVideoClient(stream: phone, layout: .init(width: 640, height: 640, fit: .mac, display: 2),
+                                       queue: DispatchQueue(label: "test")) { event in events.set(events.get() + [event]) }
+        client.start()
+        func said() -> [([ScreenVideoWire.Display], UInt32)] {
+            events.get().compactMap { if case let .displays(list, showing) = $0 { (list, showing) } else { nil } }
+        }
+        waitUntil("the second display") { said().last?.1 == 2 }
+        XCTAssertEqual(capture.sources.get(), [.own(2, maxSide: 640, scale: 1)])
+
+        // Its capture doesn't end: the next look at the list (every 2 s) finds it gone.
+        displays.all.set([builtIn])
+        waitUntil("the main display again", timeout: 6) { said().last?.1 == 1 }
+        XCTAssertEqual(said().last?.0, [builtIn])
+        XCTAssertEqual(capture.sources.get().last, .main(maxSide: 640, scale: 1))
+        // Never said to show a display that isn't in the list.
+        XCTAssertFalse(said().contains { list, showing in !list.contains { $0.id == showing } })
+    }
+
+    /// Only the Mac's own displays are listed: not a phone's, not one mirroring another of the
+    /// Mac's, nor one mirroring another view's phone display (this view can't end that).
+    func testOnlyDisplaysThisViewCanShowAreListed() {
+        // 1 and 2 the Mac's, 3 mirroring 1; 50 this view's phone display and 4 mirroring it; 51 another view's, 5 mirroring it.
+        let vendors: [CGDirectDisplayID: UInt32] = [50: DeviceDisplay.vendor, 51: DeviceDisplay.vendor]
+        let mirrors: [CGDirectDisplayID: CGDirectDisplayID] = [3: 1, 4: 50, 5: 51]
+        func choosable(phone: CGDirectDisplayID?) -> [CGDirectDisplayID] {
+            MacDisplays.choosable([1, 2, 3, 4, 5, 50, 51], phoneDisplay: phone, vendor: { vendors[$0] ?? 0x610 },
+                                  mirrors: { mirrors[$0] ?? kCGNullDirectDisplay })
+        }
+        XCTAssertEqual(choosable(phone: 50), [1, 2, 4])
+        XCTAssertEqual(choosable(phone: nil), [1, 2])
     }
 
     /// A view without a list of displays (a screen pass's) sees the main one, whatever it asks for.

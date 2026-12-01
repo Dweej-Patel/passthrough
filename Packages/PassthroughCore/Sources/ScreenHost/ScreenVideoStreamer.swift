@@ -216,8 +216,9 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     /// `restricted` for a screen pass's view.
     public convenience init(phoneID: String, name: String, restricted: Bool = false) {
         _ = TypingKeys.shared   // the keyboard layout read while the stream starts, before the phone types
-        self.init(capture: { ScreenCapturer() }, input: { InputInjector(display: $0) }, display: DeviceDisplay(),
-                  displays: restricted ? nil : MacDisplays(), cursor: SystemCursor(),
+        let device = DeviceDisplay()
+        self.init(capture: { ScreenCapturer() }, input: { InputInjector(display: $0) }, display: device,
+                  displays: restricted ? nil : MacDisplays(device: device), cursor: SystemCursor(),
                   voice: { PhoneVoicePlayer() }, sound: { MacSoundCapture() }, viewer: (phoneID, name), restricted: restricted)
     }
 
@@ -1036,7 +1037,17 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
 
     private func sendDisplays(_ list: [ScreenVideoWire.Display]) {
         displaysPending = false
-        guard !stopped, capture != nil else { return }
+        // While a capture starts, what shows is about to change (the phone's display closing changes
+        // the list too): it lists them once it's up, so the phone never hears of the one going.
+        guard !stopped, capture != nil, !starting else { return }
+        // The display the phone chose is no longer listed (gone, or mirroring another) while its
+        // capture goes on: the main one, as if it had asked. The list goes with that capture.
+        if fit == .mac, shownDisplay != 0, wanted?.display == shownDisplay, !list.contains(where: { $0.id == shownDisplay }) {
+            ptLog(.info, "screen: the display a phone was viewing isn't listed any more; showing the main one")
+            wanted?.display = 0
+            applied = nil
+            return applyWanted()
+        }
         if let displaysSent, displaysSent.list == list, displaysSent.showing == shownDisplay { return }
         displaysSent = (list, shownDisplay)
         write(ScreenVideoWire.encode(.displays(list, showing: shownDisplay)), frame: false)

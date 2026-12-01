@@ -314,7 +314,7 @@ struct ScreenView: View, Equatable {
                               commandIsWindows: model.commandIsWindows, pad: pad, landscape: landscape).equatable()
         } else {
             ScreenDesktopsMenu(model: model, shell: shell, macName: model.macName, canLock: canLock,
-                               displays: model.macDisplays, shownDisplay: model.fitsDevice ? 0 : model.shownDisplay,
+                               displays: model.macDisplays, shownDisplay: model.fitted == .mac ? model.shownDisplay : 0,
                                pad: pad, landscape: landscape).equatable()
         }
     }

@@ -406,6 +406,8 @@ final class ScreenModel: ObservableObject {
         macDisplays = []
         shownDisplay = 0
         chosenDisplay = 0
+        // Choosing one of the Mac's displays turned this off for that view only (`showDisplay`).
+        fitsDevice = Self.fitsDeviceSetting
         otherViewers = []
         movedTo = nil
         usesHereOnStart = false
@@ -604,10 +606,16 @@ final class ScreenModel: ObservableObject {
         case let .displays(displays, showing):
             macDisplays = displays
             shownDisplay = showing
-            // The one chosen was unplugged, or turned off: the Mac shows its main one.
-            if chosenDisplay != 0, !displays.contains(where: { $0.id == chosenDisplay }) {
+            // The Mac went back to its main display (the one chosen was unplugged, turned off, or
+            // couldn't be shown): so does the choice, and the Mac is told, so choosing it again asks again.
+            let gone = !displays.contains(where: { $0.id == chosenDisplay })
+            if chosenDisplay != 0, fitsDevice ? gone : showing != chosenDisplay {
                 chosenDisplay = 0
-                if !fitsDevice { show("That display is gone, so this is \(macName)'s main one.") }
+                if !fitsDevice {
+                    macStream?.relayout(layout())
+                    show(gone ? "That display is gone, so this is \(macName)'s main one."
+                              : "\(macName) couldn't show that display, so this is its main one.")
+                }
             }
         case let .viewers(names):
             otherViewers = names
@@ -1421,20 +1429,20 @@ final class ScreenModel: ObservableObject {
 
     /// The user chose: a display in this device's shape, or the Mac's own as it is. Kept for the next view.
     func setFitsDevice(_ on: Bool) {
+        // Kept even when this view already has it (`showDisplay` turned it off for the view only).
+        if on != Self.fitsDeviceSetting { UserDefaults.standard.set(on, forKey: Self.fitsDeviceKey) }
         guard on != fitsDevice else { return }
         fitsDevice = on
-        UserDefaults.standard.set(on, forKey: Self.fitsDeviceKey)
         macStream?.relayout(layout())
     }
 
-    /// The user chose one of the Mac's own displays (`macDisplays`), as it is: for this view.
+    /// The user chose one of the Mac's own displays (`macDisplays`), as it is: for this view
+    /// only, so a saved choice of a display in this device's shape is still there next time.
     func showDisplay(_ id: UInt32) {
-        guard macDisplays.contains(where: { $0.id == id }), fitsDevice || id != shownDisplay else { return }
-        chosenDisplay = id
-        if fitsDevice {
-            fitsDevice = false
-            UserDefaults.standard.set(false, forKey: Self.fitsDeviceKey)
-        }
+        guard let display = macDisplays.first(where: { $0.id == id }), fitted != .mac || id != shownDisplay else { return }
+        // The main one is asked for as 0, so it stays the main one if the Mac's main display changes.
+        chosenDisplay = display.main ? 0 : id
+        fitsDevice = false
         macStream?.relayout(layout())
     }
 

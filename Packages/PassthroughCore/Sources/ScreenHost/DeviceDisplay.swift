@@ -126,7 +126,10 @@ final class DeviceDisplay: DeviceDisplaying {
         return id
     }
 
-    static let vendor: UInt32 = 0x5054
+    nonisolated static let vendor: UInt32 = 0x5054
+
+    /// This one's display while it is made (the Mac's own mirror it), else nil.
+    var displayID: CGDirectDisplayID? { display?.displayID }
 
     private static func physicalDisplays(besides id: CGDirectDisplayID) -> [CGDirectDisplayID] {
         onlineDisplays().filter { $0 != id && CGDisplayVendorNumber($0) != vendor }
