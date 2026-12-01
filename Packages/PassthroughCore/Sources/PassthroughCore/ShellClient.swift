@@ -298,6 +298,9 @@ public final class ShellClient: @unchecked Sendable {
     private var rdpRequested = false
     /// `requestClipSync` was called and not yet answered: an `error` now is its refusal.
     private var clipRequested = false
+    /// The `ref`s of `transcript` requests not yet done: an `error` carrying one
+    /// refuses that request, not an `open`. On `work`.
+    private var transcriptRefs: Set<Int> = []
     /// When the winner last delivered anything.
     private var lastHeard = DispatchTime.now()
     /// A ping is out because the winner's path failed; cleared by anything heard.
@@ -598,7 +601,10 @@ public final class ShellClient: @unchecked Sendable {
         m.session = session
         m.tail = tail
         m.ref = ref
-        command(m)
+        work.async { [self] in
+            if let ref { transcriptRefs.insert(ref) }
+            enqueue(m)
+        }
     }
 
     // MARK: Connection (on `work`)
@@ -919,6 +925,7 @@ public final class ShellClient: @unchecked Sendable {
             if let cols = message.cols, let rows = message.rows, ShellReplay.isValid(cols: cols, rows: rows) {
                 emit(.transcriptResize(session: id, cols: cols, rows: rows, ref: message.ref))
             }
+            if message.done == true, let ref = message.ref { transcriptRefs.remove(ref) }
             emit(.transcript(session: id, data, done: message.done ?? false, ref: message.ref))
         case ShellEnvelope.error where clipRequested && message.ref == nil && message.session == nil:
             clipRequested = false
@@ -934,7 +941,10 @@ public final class ShellClient: @unchecked Sendable {
             let reason = ShellError(rawValue: message.reason ?? "") ?? .badRequest
             // The Mac did not attach the session `attach` named: stop sending it input it would refuse.
             if reason == .noSuchSession, let id = message.session, current == id { current = nil }
-            if let ref = message.ref {
+            if let ref = message.ref, transcriptRefs.remove(ref) != nil {
+                // A refused `transcript`: its own answer, not an `open`'s.
+                emit(.failed(reason, session: message.session))
+            } else if let ref = message.ref {
                 let onEvent = self.onEvent
                 callbackQueue.async { [self] in
                     answered(ref)
@@ -1088,6 +1098,7 @@ public final class ShellClient: @unchecked Sendable {
         current = nil
         goneSessions = []
         probing = false
+        transcriptRefs = []
     }
 
     private func emit(_ event: Event) {

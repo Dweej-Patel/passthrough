@@ -1501,7 +1501,8 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
     private func sendTranscript(_ id: String, tail: Int?, ref: Int?) {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
-            // A tail reads a little more, so `ShellReplay.tail` can start it at a line.
+            // A tail reads a little more, so `ShellReplay.tail` cuts it itself: at a
+            // line start it can see (the byte before the cut), or the next one.
             let read = tail.map { min($0 + ShellReplay.lineSearch, TranscriptStore.readLimit) } ?? TranscriptStore.readLimit
             let lines = (try? self.transcripts.replay(of: id, maxBytes: read))
                 .map { chunks in tail.map { ShellReplay.tail(chunks, maxBytes: $0) } ?? chunks }

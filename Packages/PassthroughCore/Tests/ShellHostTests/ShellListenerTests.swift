@@ -658,8 +658,10 @@ final class ShellListenerTests: XCTestCase {
             if case .transcript(id, let d, _, _) = e { return acc + d } else { return acc }
         }
         XCTAssertTrue(String(decoding: text, as: UTF8.self).contains("hist-42\r\n"))
-        c.requestTranscript("no-such-session")
+        // With a `ref`, the refusal is still the transcript's, not an `open`'s.
+        c.requestTranscript("no-such-session", ref: 9)
         wait(for: [probe.expect(self, "unknown transcript") { _ in probe.failures.contains(.noSuchSession) }], timeout: 5)
+        XCTAssertFalse(probe.events.get().contains { if case .openFailed = $0 { return true } else { return false } })
         // The failure names the session it was about, so a phone can tell
         // an unrelated refusal from one that ends its pending transcript.
         let sessions = probe.events.get().compactMap { e -> String? in
