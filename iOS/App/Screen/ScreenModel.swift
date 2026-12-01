@@ -85,6 +85,12 @@ final class ScreenModel: ObservableObject {
     @Published private(set) var fitsDevice = ScreenModel.fitsDeviceSetting
     /// What the Mac's stream shows now: `mac` while `fitsDevice` means the Mac couldn't make one.
     @Published private(set) var fitted: ScreenVideoWire.Fit?
+    /// The Mac's own displays (empty until it says, and from a Mac from before they could be
+    /// chosen), and the one its stream shows now (0 on a display made for this device).
+    @Published private(set) var macDisplays: [ScreenVideoWire.Display] = []
+    @Published private(set) var shownDisplay: UInt32 = 0
+    /// The user's choice of them for this view; 0 is the Mac's main display.
+    private var chosenDisplay: UInt32 = 0
     /// The user's choice of what matters most on a slow link, kept for the next view.
     @Published private(set) var quality = ScreenModel.qualitySetting
     /// The user's choice of text size on a display made for this device: the display's
@@ -397,6 +403,9 @@ final class ScreenModel: ObservableObject {
     func stop() {
         generation += 1
         fitted = nil
+        macDisplays = []
+        shownDisplay = 0
+        chosenDisplay = 0
         otherViewers = []
         movedTo = nil
         usesHereOnStart = false
@@ -591,6 +600,14 @@ final class ScreenModel: ObservableObject {
             fitted = fit
             if fit == .mac, fitsDevice, before != .mac {
                 show("\(macName) couldn't make a display for this \(ThisDevice.name), so this is its own.")
+            }
+        case let .displays(displays, showing):
+            macDisplays = displays
+            shownDisplay = showing
+            // The one chosen was unplugged, or turned off: the Mac shows its main one.
+            if chosenDisplay != 0, !displays.contains(where: { $0.id == chosenDisplay }) {
+                chosenDisplay = 0
+                if !fitsDevice { show("That display is gone, so this is \(macName)'s main one.") }
             }
         case let .viewers(names):
             otherViewers = names
@@ -964,7 +981,7 @@ final class ScreenModel: ObservableObject {
             upgradeEarly = []
             early.forEach { handle($0, generation: gen, token: backendToken) }
             handle(event, generation: gen, token: backendToken)
-        case .macStream(.fitted), .pointerShape, .macStream(.viewers):
+        case .macStream(.fitted), .pointerShape, .macStream(.viewers), .macStream(.displays):
             upgradeEarly.append(event)
         case let .macStream(.movedAway(name)):
             // Another device took over: this device's whole view goes, Screen Sharing too.
@@ -1410,6 +1427,17 @@ final class ScreenModel: ObservableObject {
         macStream?.relayout(layout())
     }
 
+    /// The user chose one of the Mac's own displays (`macDisplays`), as it is: for this view.
+    func showDisplay(_ id: UInt32) {
+        guard macDisplays.contains(where: { $0.id == id }), fitsDevice || id != shownDisplay else { return }
+        chosenDisplay = id
+        if fitsDevice {
+            fitsDevice = false
+            UserDefaults.standard.set(false, forKey: Self.fitsDeviceKey)
+        }
+        macStream?.relayout(layout())
+    }
+
     /// This screen's top frame rate, as Smooth and Fast ask for it.
     static var topFPS: Int { min(120, max(60, UIScreen.main.maximumFramesPerSecond)) }
 
@@ -1482,7 +1510,9 @@ final class ScreenModel: ObservableObject {
         let maxSide = Int(max(native.width, native.height))
         // Sharp keeps to 60 a second (more bits for each); the others go as fast as this screen does.
         let fps = quality == .sharp ? 60 : Self.topFPS
-        guard fitsDevice else { return .init(width: maxSide, height: maxSide, fit: .mac, fps: fps, quality: quality) }
+        guard fitsDevice else {
+            return .init(width: maxSide, height: maxSide, fit: .mac, fps: fps, quality: quality, display: chosenDisplay)
+        }
         let screen = UIScreen.main
         let pixels = viewPixels ?? CGSize(width: screen.bounds.width * screen.scale, height: screen.bounds.height * screen.scale)
         // Even sides (4:2:0), within what the Mac's encoder takes.

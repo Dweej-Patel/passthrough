@@ -20,6 +20,10 @@ final class ScreenVideoWireTests: XCTestCase {
             .hello(.init(width: 2868, height: 1320, fit: .mac, codecs: .h264)),
             .hello(.init(width: 1206, height: 2622, fit: .device, codecs: [.h264, .hevc])),
             .hello(.init(width: 2752, height: 2064, fit: .device, codecs: .h264, fps: 120, quality: .fast, space: 125)),
+            .hello(.init(width: 2868, height: 1320, fit: .mac, codecs: .h264, display: 0x1234_5678)),
+            .displays([], showing: 0),
+            .displays([.init(id: 1, name: "Built-in Retina Display", main: true), .init(id: 0x8000_0002, name: "Studio Display 🖥")],
+                      showing: 0x8000_0002),
             .viewers([]),
             .viewers(["iPad Pro", "Dweej’s iPhone 👋"]),
             .movedAway(to: "iPad Pro"),
@@ -69,6 +73,15 @@ final class ScreenVideoWireTests: XCTestCase {
         // A byte at a time: nothing is assumed about how the stream splits.
         for byte in bytes { decoded += try reader.append(Data([byte])) }
         XCTAssertEqual(decoded, messages)
+    }
+
+    /// A phone from before displays could be chosen says hello without one: the main display.
+    func testAHelloWithoutADisplayAsksForTheMainOne() throws {
+        var bytes = ScreenVideoWire.encode(.hello(.init(width: 640, height: 400, display: 7)))
+        bytes.removeLast(4)
+        bytes[4] -= 4
+        var reader = ScreenVideoWire.Reader(from: .phone)
+        XCTAssertEqual(try reader.append(bytes), [.hello(.init(width: 640, height: 400))])
     }
 
     func testSkipsUnknownTypesAndRefusesHugeOnes() throws {
@@ -702,6 +715,65 @@ final class ScreenVideoStreamerTests: XCTestCase {
         XCTAssertEqual(capture.sources.get(), [.main(maxSide: 874, scale: 1)])
     }
 
+    /// The phone hears which displays the Mac has, sees the one it asks for, and
+    /// is back on the main one when that display goes or was never there.
+    func testThePhoneChoosesWhichOfTheMacsDisplaysToSee() {
+        let capture = FakeCapture(width: 640, height: 400)
+        let displays = FakeDisplays()
+        let builtIn = ScreenVideoWire.Display(id: 1, name: "Built-in Display", main: true)
+        let second = ScreenVideoWire.Display(id: 2, name: "Studio Display")
+        displays.all.set([builtIn, second])
+        let streamer = ScreenVideoStreamer(capture: { capture }, input: { _ in RecordingInput() }, displays: displays)
+        let (mac, phone) = MemoryPipe.pair()
+        streamer.start(stream: mac, initialBytes: Data()) {}
+        addTeardownBlock { streamer.stop() }
+        let events = Locked<[ScreenVideoClient.Event]>([])
+        let client = ScreenVideoClient(stream: phone, layout: .init(width: 640, height: 640, fit: .mac),
+                                       queue: DispatchQueue(label: "test")) { event in events.set(events.get() + [event]) }
+        client.start()
+        func said() -> [([ScreenVideoWire.Display], UInt32)] {
+            events.get().compactMap { if case let .displays(list, showing) = $0 { (list, showing) } else { nil } }
+        }
+        waitUntil("the main display, and the list") { said().count == 1 }
+        XCTAssertEqual(said()[0].0, [builtIn, second])
+        XCTAssertEqual(said()[0].1, 1)
+        XCTAssertEqual(capture.sources.get(), [.main(maxSide: 640, scale: 1)])
+
+        client.relayout(.init(width: 640, height: 640, fit: .mac, display: 2))
+        waitUntil("the second display") { said().last?.1 == 2 }
+        XCTAssertEqual(capture.sources.get().last, .own(2, maxSide: 640, scale: 1))
+
+        // Unplugged: its capture ends, and the stream goes on with the main display.
+        displays.all.set([builtIn])
+        capture.die()
+        waitUntil("the main display again") { said().last?.1 == 1 && said().last?.0 == [builtIn] }
+        XCTAssertEqual(capture.sources.get().last, .main(maxSide: 640, scale: 1))
+
+        // One that isn't there: the main display stays.
+        let starts = capture.sources.get().count
+        client.relayout(.init(width: 640, height: 640, fit: .mac, display: 9))
+        waitUntil("asked") { capture.sources.get().count == starts + 1 }
+        XCTAssertEqual(capture.sources.get().last, .main(maxSide: 640, scale: 1))
+        XCTAssertEqual(said().last?.1, 1)
+    }
+
+    /// A view without a list of displays (a screen pass's) sees the main one, whatever it asks for.
+    func testWithoutAListOnlyTheMainDisplayIsShown() {
+        let capture = FakeCapture(width: 640, height: 400)
+        let streamer = ScreenVideoStreamer(capture: { capture }, input: { _ in RecordingInput() })
+        let (mac, phone) = MemoryPipe.pair()
+        streamer.start(stream: mac, initialBytes: Data()) {}
+        addTeardownBlock { streamer.stop() }
+        let events = Locked<[ScreenVideoClient.Event]>([])
+        let client = ScreenVideoClient(stream: phone, layout: .init(width: 640, height: 640, fit: .mac, display: 2),
+                                       queue: DispatchQueue(label: "test")) { event in events.set(events.get() + [event]) }
+        client.start()
+        waitUntil("answered") { events.get().contains { if case .fitted = $0 { true } else { false } } }
+        spin(0.2)
+        XCTAssertEqual(capture.sources.get(), [.main(maxSide: 640, scale: 1)])
+        XCTAssertFalse(events.get().contains { if case .displays = $0 { true } else { false } })
+    }
+
     /// Each view hears which other devices view the screen; "Use Here" on one
     /// ends the others', which are told who took over.
     func testUseHereEndsTheOtherDevicesViews() {
@@ -1328,6 +1400,9 @@ private final class FakeCapture: FrameCapturing, @unchecked Sendable {
         case let .main(maxSide, _):
             self.maxSide.set(maxSide)
             return (width, height, CGRect(x: 0, y: 0, width: 1440, height: 900))
+        case let .own(_, maxSide, _):
+            self.maxSide.set(maxSide)
+            return (width, height, CGRect(x: -1920, y: 0, width: 1920, height: 1080))
         case let .display(_, width, height):
             return (width, height, CGRect(x: 1440, y: 0, width: Double(width) / 2, height: Double(height) / 2))
         }
@@ -1414,6 +1489,12 @@ private final class FakeCursor: CursorSource, @unchecked Sendable {
         CGImageDestinationFinalize(destination)
         return data as Data
     }()
+}
+
+/// The Mac's displays, as a test says they are.
+private final class FakeDisplays: DisplayListing, @unchecked Sendable {
+    let all = Locked<[ScreenVideoWire.Display]>([])
+    @MainActor func list() -> [ScreenVideoWire.Display] { all.get() }
 }
 
 /// A display for the phone that a test watches being made and removed.

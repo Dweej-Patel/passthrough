@@ -313,7 +313,9 @@ struct ScreenView: View, Equatable {
             ScreenWindowsMenu(model: model, shell: shell, macName: model.macName, canLock: canLock, hardwareKeyboard: hardwareKeyboard,
                               commandIsWindows: model.commandIsWindows, pad: pad, landscape: landscape).equatable()
         } else {
-            ScreenDesktopsMenu(model: model, shell: shell, macName: model.macName, canLock: canLock, pad: pad, landscape: landscape).equatable()
+            ScreenDesktopsMenu(model: model, shell: shell, macName: model.macName, canLock: canLock,
+                               displays: model.macDisplays, shownDisplay: model.fitsDevice ? 0 : model.shownDisplay,
+                               pad: pad, landscape: landscape).equatable()
         }
     }
 
@@ -471,14 +473,35 @@ struct ScreenDesktopsMenu: View, Equatable {
     let shell: ShellModel
     let macName: String
     let canLock: Bool
+    /// The Mac's own displays, and the one showing (0 on a display made for this device): with more than one, each can be chosen here.
+    var displays: [ScreenVideoWire.Display] = []
+    var shownDisplay: UInt32 = 0
     let pad: Bool
     let landscape: Bool
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.macName == b.macName && a.canLock == b.canLock && a.pad == b.pad && a.landscape == b.landscape
+            && a.displays == b.displays && a.shownDisplay == b.shownDisplay
+    }
+
+    /// One row for each of the Mac's displays, the one showing ticked.
+    private var displayPicker: some View {
+        Picker("Display", selection: Binding(get: { shownDisplay }, set: { model.showDisplay($0) })) {
+            ForEach(displays, id: \.id) { display in
+                Label(display.name, systemImage: "display").tag(display.id)
+            }
+        }
     }
 
     @ViewBuilder var body: some View {
         Menu {
+            // A Mac with several displays: which one to see. One row on a phone held sideways, where the menu has little height.
+            if displays.count > 1 {
+                if landscape && !pad {
+                    displayPicker.pickerStyle(.menu)
+                } else {
+                    Section("Display") { displayPicker.pickerStyle(.inline).labelsHidden() }
+                }
+            }
             Section("Or swipe with three fingers") {
                 Button { model.perform(.previousDesktop) } label: { Label("Previous desktop", systemImage: "arrow.left.square") }
                 Button { model.perform(.nextDesktop) } label: { Label("Next desktop", systemImage: "arrow.right.square") }

@@ -124,6 +124,8 @@ public final class MacStreamBackend: ScreenBackend, MacStreamControls, @unchecke
             return .copied(Self.copyResult(result))
         case let .fitted(fit):
             return .macStream(.fitted(fit))
+        case let .displays(displays, showing):
+            return .macStream(.displays(displays, showing: showing))
         case let .viewers(names):
             return .macStream(.viewers(names))
         case let .movedAway(name):

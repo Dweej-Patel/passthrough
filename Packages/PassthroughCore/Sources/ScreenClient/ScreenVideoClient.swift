@@ -27,14 +27,17 @@ public final class ScreenVideoClient: @unchecked Sendable {
         public var quality: ScreenVideoWire.Quality
         /// `device` only: the display's size against the stream's, in percent (`ScreenVideoWire.Hello.space`).
         public var space: Int
+        /// `mac` only: which of the Mac's displays (`ScreenVideoWire.Hello.display`); 0 is its main one.
+        public var display: UInt32
         public init(width: Int, height: Int, fit: ScreenVideoWire.Fit, fps: Int = 60, quality: ScreenVideoWire.Quality = .sharp,
-                    space: Int = 100) {
+                    space: Int = 100, display: UInt32 = 0) {
             self.width = width
             self.height = height
             self.fit = fit
             self.fps = fps
             self.quality = quality
             self.space = space
+            self.display = display
         }
     }
 
@@ -43,6 +46,8 @@ public final class ScreenVideoClient: @unchecked Sendable {
         case size(width: Int, height: Int)
         /// What the stream shows from now (the answer to each layout).
         case fitted(ScreenVideoWire.Fit)
+        /// The Mac's own displays, and the one the stream shows now (0 on a display made for this device).
+        case displays([ScreenVideoWire.Display], showing: UInt32)
         /// The Mac's pointer at (`x`, `y`), each 0…1 across the stream; or not on it.
         case cursor(x: Double, y: Double, visible: Bool)
         /// What the pointer looks like, `size` in stream pixels, its tip at `hotSpot` in them.
@@ -139,7 +144,7 @@ public final class ScreenVideoClient: @unchecked Sendable {
 
     private func hello(_ layout: Layout) -> ScreenVideoWire.Hello {
         .init(width: layout.width, height: layout.height, fit: layout.fit, codecs: codecs, fps: layout.fps, quality: layout.quality,
-              space: layout.space)
+              space: layout.space, display: layout.display)
     }
 
     /// This device is used here now: the Mac ends every other device's view of its screen.
@@ -302,6 +307,8 @@ public final class ScreenVideoClient: @unchecked Sendable {
             emit(.soundPacket(packet))
         case let .fitted(fit):
             emit(.fitted(fit))
+        case let .displays(displays, showing):
+            emit(.displays(displays, showing: showing))
         case let .viewers(names):
             emit(.viewers(names))
         case let .movedAway(name):
