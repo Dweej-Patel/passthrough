@@ -89,8 +89,10 @@ final class ScreenModel: ObservableObject {
     /// chosen), and the one its stream shows now (0 on a display made for this device).
     @Published private(set) var macDisplays: [ScreenVideoWire.Display] = []
     @Published private(set) var shownDisplay: UInt32 = 0
-    /// The user's choice of them for this view; 0 is the Mac's main display.
+    /// The user's choice of them for this view; 0 is the Mac's main display. Changed only by
+    /// `choose`, which numbers each choice (`pick`) so the Mac's answer to it can be told apart.
     private var chosenDisplay: UInt32 = 0
+    private var pick: UInt32 = 0
     /// The user's choice of what matters most on a slow link, kept for the next view.
     @Published private(set) var quality = ScreenModel.qualitySetting
     /// The user's choice of text size on a display made for this device: the display's
@@ -406,6 +408,7 @@ final class ScreenModel: ObservableObject {
         macDisplays = []
         shownDisplay = 0
         chosenDisplay = 0
+        pick = 0
         // Choosing one of the Mac's displays turned this off for that view only (`showDisplay`).
         fitsDevice = Self.fitsDeviceSetting
         otherViewers = []
@@ -603,15 +606,16 @@ final class ScreenModel: ObservableObject {
             if fit == .mac, fitsDevice, before != .mac {
                 show("\(macName) couldn't make a display for this \(ThisDevice.name), so this is its own.")
             }
-        case let .displays(displays, showing, asked):
+        case let .displays(displays, showing, answered):
             macDisplays = displays
             shownDisplay = showing
             // The Mac went back to its main display (the one chosen was unplugged, turned off, or
             // couldn't be shown): so does the choice, and the Mac is told, so choosing it again asks again.
-            // Only an answer to the latest choice (`asked`): one to an earlier pick, still on its way, isn't.
+            // Only an answer to the latest choice (`pick`): one to an earlier pick still on its way isn't,
+            // even one that asked for the same display.
             let gone = !displays.contains(where: { $0.id == chosenDisplay })
-            if chosenDisplay != 0, fitsDevice ? gone : asked == chosenDisplay && showing != chosenDisplay {
-                chosenDisplay = 0
+            if chosenDisplay != 0, fitsDevice ? gone : answered == pick && showing != chosenDisplay {
+                choose(0)
                 if !fitsDevice {
                     macStream?.relayout(layout())
                     show(gone ? "That display is gone, so this is \(macName)'s main one."
@@ -1435,7 +1439,7 @@ final class ScreenModel: ObservableObject {
         guard on != fitsDevice else { return }
         fitsDevice = on
         // A display chosen before is forgotten: the Mac's own as it is means its main one.
-        chosenDisplay = 0
+        choose(0)
         macStream?.relayout(layout())
     }
 
@@ -1447,10 +1451,24 @@ final class ScreenModel: ObservableObject {
         let request = display.main ? 0 : id
         // Already asked for (whatever the Mac shows until it switches); in this device's shape, the
         // Mac's own it showed instead because it couldn't make one.
-        if fitsDevice ? fitted == .mac && id == shownDisplay : request == chosenDisplay { return }
-        chosenDisplay = request
+        if fitsDevice ? fitted == .mac && id == shownDisplay : request == chosenDisplay {
+            // Except the main one when the Mac's main display changed while it showed the one that was
+            // main: asked for once by its number, the Mac starts a capture of its main one now. The choice
+            // stays 0 (the Mac goes back to 0 itself), so a later change of quality starts nothing again.
+            if !fitsDevice, request == 0, fitted == .mac, shownDisplay != 0, shownDisplay != id {
+                macStream?.relayout(layout(display: id))
+            }
+            return
+        }
+        choose(request)
         fitsDevice = false
         macStream?.relayout(layout())
+    }
+
+    /// A new choice of the Mac's displays, numbered for the Mac's answer (`displays`).
+    private func choose(_ display: UInt32) {
+        chosenDisplay = display
+        pick &+= 1
     }
 
     /// This screen's top frame rate, as Smooth and Fast ask for it.
@@ -1520,13 +1538,14 @@ final class ScreenModel: ObservableObject {
 
     /// What to ask the Mac for: its own display at no more than this device's
     /// pixels, or one made at exactly the screen view's pixels (the whole screen until it's laid out).
-    private func layout() -> ScreenVideoClient.Layout {
+    /// `display`: instead of the one chosen, once (`showDisplay`).
+    private func layout(display: UInt32? = nil) -> ScreenVideoClient.Layout {
         let native = UIScreen.main.nativeBounds.size
         let maxSide = Int(max(native.width, native.height))
         // Sharp keeps to 60 a second (more bits for each); the others go as fast as this screen does.
         let fps = quality == .sharp ? 60 : Self.topFPS
         guard fitsDevice else {
-            return .init(width: maxSide, height: maxSide, fit: .mac, fps: fps, quality: quality, display: chosenDisplay)
+            return .init(width: maxSide, height: maxSide, fit: .mac, fps: fps, quality: quality, display: display ?? chosenDisplay, pick: pick)
         }
         let screen = UIScreen.main
         let pixels = viewPixels ?? CGSize(width: screen.bounds.width * screen.scale, height: screen.bounds.height * screen.scale)

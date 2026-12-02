@@ -205,10 +205,15 @@ final class ShellModel: ObservableObject {
     private var reattachIfRefused = false
     private var browser: NWBrowser?
     private var browseResults: [NWEndpoint] = []
-    /// The transcript request in flight; `ref` tells it, and its pieces, from
-    /// an earlier request for the same session (a peek, say) still arriving.
-    private var pendingTranscript: (id: String, ref: Int, replay: ShellReplay.Collector,
-                                    continuation: CheckedContinuation<[ShellReplayChunk]?, Never>)?
+    /// The transcript requests in flight, at most one for each session, so a peek doesn't end
+    /// History's load of another; `ref` tells one, and its pieces, from an earlier request for the
+    /// same session (a peek, say) still arriving.
+    private var pendingTranscripts: [String: PendingTranscript] = [:]
+    private struct PendingTranscript {
+        let ref: Int
+        var replay = ShellReplay.Collector()
+        let continuation: CheckedContinuation<[ShellReplayChunk]?, Never>
+    }
     private var observers: [NSObjectProtocol] = []
     private var watcherChanges: AnyCancellable?
     /// Notices turned on or off, or a new device token: the Mac connected now hears.
@@ -383,6 +388,17 @@ final class ShellModel: ObservableObject {
     }
 
     var selectedKind: HostKind { kind(of: selectedMacID) }
+
+    /// `id` said it's a Mac (its `host`, or the grant that paired it), not merely isn't known to be a PC
+    /// (`kind(of:)` reads an unknown one as a Mac): what only a Mac's host does (peeks, pasted files) waits for it.
+    func saidMac(_ id: String?) -> Bool {
+        #if DEBUG
+        if Self.demoState != nil { return kind(of: id) == .mac }
+        #endif
+        guard let id else { return false }
+        if let live = HostKind(wire: factsByMac[id]?.kind) { return live == .mac }
+        return HostKind(wire: paired.first { $0.id == id }?.hostKind ?? macs.first { $0.macID == id }?.hostKind) == .mac
+    }
     /// The selected computer's nouns.
     var words: HostWords { HostWords(kind: selectedKind, name: selectedMacName, device: ThisDevice.name) }
     /// Some paired computer isn't a Mac: lists then say which each is.
@@ -881,15 +897,16 @@ final class ShellModel: ObservableObject {
         if Self.demoState != nil { return [.resize(cols: 64, rows: 20), .output(Self.demoOutput)] }
         #endif
         guard let client else { return nil }
-        finishTranscript(nil)
+        // An earlier request for this session ends: a PC's host doesn't tell their pieces apart.
+        finishTranscript(id, nil)
         return await withCheckedContinuation { continuation in
             let ref = client.requestTranscript(id, tail: tail)
-            pendingTranscript = (id, ref, ShellReplay.Collector(), continuation)
+            pendingTranscripts[id] = PendingTranscript(ref: ref, continuation: continuation)
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(30))
                 // Only this request's timer ends it, not an earlier one for the same session.
-                guard let self, self.pendingTranscript?.ref == ref else { return }
-                self.finishTranscript(nil)
+                guard let self, self.pendingTranscripts[id]?.ref == ref else { return }
+                self.finishTranscript(id, nil)
             }
         }
     }
@@ -1000,7 +1017,7 @@ final class ShellModel: ObservableObject {
             }
         case let .transcriptResize(session, cols, rows, ref):
             guard isPendingTranscript(session, ref: ref) else { return }
-            pendingTranscript?.replay.add(Data(), cols: cols, rows: rows)
+            pendingTranscripts[session]?.replay.add(Data(), cols: cols, rows: rows)
         case let .uploaded(id, path, reason):
             if let path { return finishUpload(id, .success(path)) }
             switch reason {
@@ -1009,8 +1026,8 @@ final class ShellModel: ObservableObject {
             }
         case let .transcript(session, data, done, ref):
             guard isPendingTranscript(session, ref: ref) else { return }
-            pendingTranscript?.replay.add(data)
-            if done { finishTranscript(pendingTranscript?.replay.chunks) }
+            pendingTranscripts[session]?.replay.add(data)
+            if done { finishTranscript(session, pendingTranscripts[session]?.replay.chunks) }
         case .failed(.badRequest, nil) where timelineLoading:
             timelineLoading = false
             timelineUnsupported = true
@@ -1023,7 +1040,7 @@ final class ShellModel: ObservableObject {
             if error == .notAuthorized { accessRefused = true; reach = .noAccess }
             // Only a failure naming the requested session ends that request.
             // `signedOut`: a PC whose shells can't run answers `transcript` with it (older apps read it as `badRequest`).
-            if error == .noSuchSession || error == .badRequest || error == .signedOut, let session, session == pendingTranscript?.id { finishTranscript(nil) }
+            if error == .noSuchSession || error == .badRequest || error == .signedOut, let session { finishTranscript(session, nil) }
         case let .disconnected(error):
             let dropped = reach == .ready
             client = nil
@@ -1032,7 +1049,7 @@ final class ShellModel: ObservableObject {
             pendingControls = [:]
             controlMisses = [:]
             timelineLoading = false
-            finishTranscript(nil)
+            finishAllTranscripts()
             guard error != nil, reach != .noAccess else { return }
             if dropped { redialsMade = 0 }
             if let made = redialsMade, made < Self.redialDelays.count {
@@ -1110,8 +1127,8 @@ final class ShellModel: ObservableObject {
         if Self.demoState != nil { return .success("/Users/me/Library/Caches/com.nerdevs.passthrough/Pasted/pasted-demo.png") }
         #endif
         guard let client, reach == .ready else { return .failure(.notConnected) }
-        // Only a Mac's host takes pasted files so far.
-        guard kind(of: clientMacID) == .mac else { return .failure(.unsupported) }
+        // Only a Mac's host takes pasted files so far: one that said it's a Mac.
+        guard saidMac(clientMacID) else { return .failure(.unsupported) }
         guard data.count <= RemoteShell.maxUpload else { return .failure(.tooLarge) }
         // The client gives up on one the host stops taking (`ShellUpload.stall`); `dropConnection` on any still waiting.
         return await withCheckedContinuation { continuation in
@@ -1127,14 +1144,16 @@ final class ShellModel: ObservableObject {
     /// A piece of the transcript in flight: its session, and its `ref` when the
     /// host echoes one (a PC's host doesn't yet; its pieces match by session).
     private func isPendingTranscript(_ session: String, ref: Int?) -> Bool {
-        guard let pending = pendingTranscript, pending.id == session else { return false }
+        guard let pending = pendingTranscripts[session] else { return false }
         return ref.map { $0 == pending.ref } ?? true
     }
 
-    private func finishTranscript(_ replay: [ShellReplayChunk]?) {
-        guard let pending = pendingTranscript else { return }
-        pendingTranscript = nil
-        pending.continuation.resume(returning: replay)
+    private func finishTranscript(_ session: String, _ replay: [ShellReplayChunk]?) {
+        pendingTranscripts.removeValue(forKey: session)?.continuation.resume(returning: replay)
+    }
+
+    private func finishAllTranscripts() {
+        for session in Array(pendingTranscripts.keys) { finishTranscript(session, nil) }
     }
 
     /// Ends the connection without touching tabs, so a later `connect` re-attaches.
@@ -1147,7 +1166,7 @@ final class ShellModel: ObservableObject {
         pendingControls = [:]
         controlMisses = [:]
         timelineLoading = false
-        finishTranscript(nil)
+        finishAllTranscripts()
         for id in Array(pendingUploads.keys) { finishUpload(id, .failure(.failed)) }
     }
 

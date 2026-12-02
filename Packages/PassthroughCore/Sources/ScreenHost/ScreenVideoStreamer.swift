@@ -169,13 +169,13 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     private var shapePending = false
     /// The Mac's displays and the one showing, as last sent; the one the capture showing now is of (0: none of them,
     /// or the main one not yet known); whether that capture is of one the phone chose (`CaptureSource.own`).
-    private var displaysSent: (list: [ScreenVideoWire.Display], showing: UInt32, asked: UInt32)?
+    private var displaysSent: (list: [ScreenVideoWire.Display], showing: UInt32, pick: UInt32)?
     private var shownDisplay: UInt32 = 0
     private var shownChosen = false
     private var displaysPending = false
-    /// The display the phone last asked for (its hello's, as it sent it), told back with the list
-    /// so it can tell which of its requests the list answers.
-    private var askedDisplay: UInt32 = 0
+    /// The number of the phone's last choice of display (its hello's `pick`), told back with the
+    /// list so it can tell which of its requests the list answers.
+    private var askedPick: UInt32 = 0
     /// A `curtain` that came before capture was up.
     private var wantsCurtain: Bool?
     /// The Mac's displays are hidden for this phone (the Mac's last answer).
@@ -593,7 +593,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
             ptLog(.warning, "screen: a phone asked for a \(hello.width)×\(hello.height) display; showing the Mac's own")
             hello.fit = .mac
         }
-        askedDisplay = hello.display
+        askedPick = hello.pick
         // Without a list to choose from (a screen pass's view): the main display.
         if displays == nil { hello.display = 0 }
         phoneCodecs = hello.codecs
@@ -1072,9 +1072,9 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         }
         // The main display wasn't known as this capture started (the phone's display was still going): now it is.
         if fit == .mac, !shownChosen, shownDisplay == 0, let main = list.first(where: \.main) { shownDisplay = main.id }
-        if let displaysSent, displaysSent.list == list, displaysSent.showing == shownDisplay, displaysSent.asked == askedDisplay { return }
-        displaysSent = (list, shownDisplay, askedDisplay)
-        write(ScreenVideoWire.encode(.displays(list, showing: shownDisplay, asked: askedDisplay)), frame: false)
+        if let displaysSent, displaysSent.list == list, displaysSent.showing == shownDisplay, displaysSent.pick == askedPick { return }
+        displaysSent = (list, shownDisplay, askedPick)
+        write(ScreenVideoWire.encode(.displays(list, showing: shownDisplay, pick: askedPick)), frame: false)
     }
 
     private func sendShape(_ shape: CursorImage?) {

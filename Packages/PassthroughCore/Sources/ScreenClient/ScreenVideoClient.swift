@@ -29,8 +29,10 @@ public final class ScreenVideoClient: @unchecked Sendable {
         public var space: Int
         /// `mac` only: which of the Mac's displays (`ScreenVideoWire.Hello.display`); 0 is its main one.
         public var display: UInt32
+        /// The number of the choice of `display` (`ScreenVideoWire.Hello.pick`), told back with `displays`.
+        public var pick: UInt32
         public init(width: Int, height: Int, fit: ScreenVideoWire.Fit, fps: Int = 60, quality: ScreenVideoWire.Quality = .sharp,
-                    space: Int = 100, display: UInt32 = 0) {
+                    space: Int = 100, display: UInt32 = 0, pick: UInt32 = 0) {
             self.width = width
             self.height = height
             self.fit = fit
@@ -38,6 +40,7 @@ public final class ScreenVideoClient: @unchecked Sendable {
             self.quality = quality
             self.space = space
             self.display = display
+            self.pick = pick
         }
     }
 
@@ -48,7 +51,7 @@ public final class ScreenVideoClient: @unchecked Sendable {
         case fitted(ScreenVideoWire.Fit)
         /// The Mac's own displays, the one the stream shows now (0 on a display made for this device),
         /// and the one this device last asked for (`Layout.display`), which `showing` answers.
-        case displays([ScreenVideoWire.Display], showing: UInt32, asked: UInt32)
+        case displays([ScreenVideoWire.Display], showing: UInt32, pick: UInt32)
         /// The Mac's pointer at (`x`, `y`), each 0…1 across the stream; or not on it.
         case cursor(x: Double, y: Double, visible: Bool)
         /// What the pointer looks like, `size` in stream pixels, its tip at `hotSpot` in them.
@@ -145,7 +148,7 @@ public final class ScreenVideoClient: @unchecked Sendable {
 
     private func hello(_ layout: Layout) -> ScreenVideoWire.Hello {
         .init(width: layout.width, height: layout.height, fit: layout.fit, codecs: codecs, fps: layout.fps, quality: layout.quality,
-              space: layout.space, display: layout.display)
+              space: layout.space, display: layout.display, pick: layout.pick)
     }
 
     /// This device is used here now: the Mac ends every other device's view of its screen.
@@ -308,8 +311,8 @@ public final class ScreenVideoClient: @unchecked Sendable {
             emit(.soundPacket(packet))
         case let .fitted(fit):
             emit(.fitted(fit))
-        case let .displays(displays, showing, asked):
-            emit(.displays(displays, showing: showing, asked: asked))
+        case let .displays(displays, showing, pick):
+            emit(.displays(displays, showing: showing, pick: pick))
         case let .viewers(names):
             emit(.viewers(names))
         case let .movedAway(name):

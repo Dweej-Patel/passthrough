@@ -64,11 +64,11 @@ public enum ScreenVideoWire {
         /// The Mac's sound, next: one packet as `MacSound` makes them (AAC-LC, 48 kHz stereo).
         case soundPacket(Data)
         /// The Mac's own displays the phone can ask to see (`Hello.display`), and the one the
-        /// stream shows now (`showing`, 0 on a display made for the phone), and the one the
-        /// phone last asked for (`asked`, its last `Hello.display`): `showing` answers that
-        /// request, so the phone can tell an answer to an earlier one. Sent with each new
+        /// stream shows now (`showing`, 0 on a display made for the phone), and the phone's
+        /// last `Hello.pick`: `showing` answers that request, so the phone can tell an answer
+        /// to an earlier one, even one that asked for the same display. Sent with each new
         /// capture and when the list changes; not at all by a Mac from before this.
-        case displays([Display], showing: UInt32, asked: UInt32)
+        case displays([Display], showing: UInt32, pick: UInt32)
 
         // Phone → Mac
         /// What the phone wants to see (`Hello`), first and again whenever that changes.
@@ -178,9 +178,12 @@ public enum ScreenVideoWire {
         /// `mac` only: which of the Mac's displays (`Display.id`, from `displays`); 0, or one
         /// that isn't there (any more), is its main display.
         public var display: UInt32
+        /// The phone's number for its latest choice of `display`, a new one each time it
+        /// chooses; told back with `displays`. 0 from a viewer that never chooses.
+        public var pick: UInt32
 
         public init(width: Int, height: Int, fit: Fit = .mac, codecs: Codecs = .h264, fps: Int = 60,
-                    quality: Quality = .sharp, space: Int = 100, display: UInt32 = 0) {
+                    quality: Quality = .sharp, space: Int = 100, display: UInt32 = 0, pick: UInt32 = 0) {
             self.width = width
             self.height = height
             self.fit = fit
@@ -189,6 +192,7 @@ public enum ScreenVideoWire {
             self.quality = quality
             self.space = space
             self.display = display
+            self.pick = pick
         }
     }
 
@@ -281,6 +285,7 @@ public enum ScreenVideoWire {
             payload.append(hello.codecs.rawValue); payload.append(UInt8(clamping: hello.fps)); payload.append(hello.quality.rawValue)
             payload.append(UInt8(clamping: hello.space))
             payload.append(u32: hello.display)
+            payload.append(u32: hello.pick)
         case let .viewers(names):
             kind = .viewers
             let kept = names.prefix(16).map { Data(String($0.prefix(64)).utf8.prefix(255)) }
@@ -289,11 +294,11 @@ public enum ScreenVideoWire {
         case let .movedAway(name):
             kind = .movedAway
             payload.append(Data(String(name.prefix(64)).utf8))
-        case let .displays(displays, showing, asked):
+        case let .displays(displays, showing, pick):
             kind = .displays
             let kept = displays.prefix(16)
             payload.append(u32: showing)
-            payload.append(u32: asked)
+            payload.append(u32: pick)
             payload.append(UInt8(kept.count))
             for display in kept {
                 let name = Data(wholeCharacters(of: String(display.name.prefix(64)), maxBytes: 255).utf8)
@@ -477,7 +482,8 @@ public enum ScreenVideoWire {
                                 codecs: Codecs(rawValue: p[b + 5]).union(.h264), fps: min(max(Int(p[b + 6]), 15), 120),
                                 quality: Quality(rawValue: p[b + 7]) ?? .sharp, space: min(max(Int(p[b + 8]), 50), 200),
                                 // A phone from before displays could be chosen sends none: the main one.
-                                display: p.count >= 13 ? p.u32(at: b + 9) : 0))
+                                display: p.count >= 13 ? p.u32(at: b + 9) : 0,
+                                pick: p.count >= 17 ? p.u32(at: b + 13) : 0))
         case .viewers:
             try need(1)
             var names: [String] = [], offset = 1
@@ -503,7 +509,7 @@ public enum ScreenVideoWire {
                                         main: p[b + offset + 4] & 1 != 0))
                 offset += 6 + length
             }
-            return .displays(displays, showing: p.u32(at: b), asked: p.u32(at: b + 4))
+            return .displays(displays, showing: p.u32(at: b), pick: p.u32(at: b + 4))
         case .useHere:
             return .useHere
         case .gesture:
