@@ -136,6 +136,13 @@ these steps as written and check each one before building.
 
 ### Added
 
+* **iPhone and iPad: see any of the Mac's displays.** A Mac with more than
+  one display lists each by name at the top of the *Desktops* menu; choose one
+  to see and control it instead of the main display. The choice lasts for the
+  view, and if that display is unplugged the view goes back to the main one.
+  Needs this build on the Mac and the phone; with an older build on either
+  side the main display is shown, as before. The Mac's and the PC's own
+  screen windows still show the main display.
 * **Two Macs share a clipboard while one views the other's screen.** Copy on
   either and paste on the other: text, images and files (up to 500 MB a copy;
   a copy of more than 50 MB of files asks first). Only what you copy after
