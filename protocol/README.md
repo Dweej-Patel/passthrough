@@ -705,19 +705,19 @@ Mac → phone:
   while the Mac is silent, and one is left out when frames are waiting to go
   out: sound is for now or never. The phone plays them through a small
   buffer (it starts once 80 ms wait; over 400 ms the oldest are dropped).
-- `13` displays: showing u32, asked u32, count u8, then for each of the
+- `13` displays: showing u32, pick u32, count u8, then for each of the
   Mac's own displays: id u32, flags u8 (bit 0: the main display), name
   length u8, name (UTF-8, at most 64 characters and 255 bytes, cut between
   characters); at most 16, the main one first.
   The displays the phone can ask to see (`hello`'s display), the one the
   stream shows now (0 on a display made for the phone, or while the main
-  one isn't known yet), and the display the phone's last `hello` asked for,
-  as it sent it: `showing` is the answer to that request, so a phone that
-  asked again meanwhile can tell an answer to an earlier one. Not listed:
+  one isn't known yet), and the phone's last `hello`'s pick: `showing` is
+  the answer to that request, so a phone that chose again meanwhile can
+  tell an answer to an earlier one, even one for the same display. Not listed:
   a display made for a phone, and one that mirrors another (except this
   view's own display made for the phone, or the one it just closed, which
   goes when one of them is asked for). Sent after `fitted` with each new
-  capture, and when the list, the one showing or the one asked for changes
+  capture, and when the list, the one showing or the pick changes
   (the Mac looks every 2 s, not while a capture starts). If the display the
   phone chose is no longer listed, or its capture ends, the Mac goes back
   to its main one, as when the phone asks for 0. A screen pass's view gets
@@ -737,7 +737,10 @@ Phone → Mac:
   display u32 (fit 0 only: which of the Mac's displays, an id from
   `displays`; 0, left out (a phone from before this), or one that isn't
   there shows the main display. If the chosen display goes away mid-stream
-  the Mac shows its main one and says so with `displays`).
+  the Mac shows its main one and says so with `displays`), pick u32 (the
+  phone's number for its latest choice of display, a new one each time it
+  chooses; told back in `displays`; 0 or left out from a viewer that never
+  chooses).
   While every frame for a second has changed under 3% of the screen (a
   spinner, streaming text) and the phone has sent no input for as long,
   the Mac sends at most 15 frames a second, at full rate again from the

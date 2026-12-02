@@ -77,7 +77,8 @@ struct ShellPeekView: View {
         driver.apply(session.theme)
         // A PC's host sends all 8 MiB, and its pieces don't say which request
         // they answer, so a peek's could end up in the next transcript opened.
-        guard shell.selectedKind == .mac else {
+        // A computer not yet known to be either isn't taken for a Mac.
+        guard shell.saidMac(shell.selectedMacID) else {
             unavailable = true
             return
         }
