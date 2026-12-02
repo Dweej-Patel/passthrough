@@ -1001,6 +1001,12 @@ final class ShellModel: ObservableObject {
         case let .transcriptResize(session, cols, rows, ref):
             guard isPendingTranscript(session, ref: ref) else { return }
             pendingTranscript?.replay.add(Data(), cols: cols, rows: rows)
+        case let .uploaded(id, path, reason):
+            if let path { return finishUpload(id, .success(path)) }
+            switch reason {
+            case ShellUpload.tooLarge: finishUpload(id, .failure(.tooLarge))
+            default: finishUpload(id, .failure(.failed))
+            }
         case let .transcript(session, data, done, ref):
             guard isPendingTranscript(session, ref: ref) else { return }
             pendingTranscript?.replay.add(data)
@@ -1086,6 +1092,38 @@ final class ShellModel: ObservableObject {
         macs[i].relayToken = grant.irohID == nil ? nil : registry.relayToken(clientID: macID)
     }
 
+    /// Why a file couldn't be pasted (`upload`).
+    enum UploadFailure: Error, Equatable {
+        /// `unsupported`: the host isn't a Mac. `switched`: saved, but the user moved
+        /// to another shell before its path could be pasted.
+        case notConnected, unsupported, tooLarge, failed, switched
+    }
+
+    /// Files sent to paste, waiting for the host's answer.
+    private var pendingUploads: [String: CheckedContinuation<Result<String, UploadFailure>, Never>] = [:]
+
+    /// Sends a file (an image) to the computer to paste into a session: the
+    /// path it was saved at there, or why not. Gives up once the host has
+    /// taken nothing more of it for `ShellUpload.stall`, or the connection ends.
+    func upload(_ data: Data, name: String) async -> Result<String, UploadFailure> {
+        #if DEBUG
+        if Self.demoState != nil { return .success("/Users/me/Library/Caches/com.nerdevs.passthrough/Pasted/pasted-demo.png") }
+        #endif
+        guard let client, reach == .ready else { return .failure(.notConnected) }
+        // Only a Mac's host takes pasted files so far.
+        guard kind(of: clientMacID) == .mac else { return .failure(.unsupported) }
+        guard data.count <= RemoteShell.maxUpload else { return .failure(.tooLarge) }
+        // The client gives up on one the host stops taking (`ShellUpload.stall`); `dropConnection` on any still waiting.
+        return await withCheckedContinuation { continuation in
+            let id = client.upload(data, name: name)
+            pendingUploads[id] = continuation
+        }
+    }
+
+    private func finishUpload(_ id: String, _ result: Result<String, UploadFailure>) {
+        pendingUploads.removeValue(forKey: id)?.resume(returning: result)
+    }
+
     /// A piece of the transcript in flight: its session, and its `ref` when the
     /// host echoes one (a PC's host doesn't yet; its pieces match by session).
     private func isPendingTranscript(_ session: String, ref: Int?) -> Bool {
@@ -1110,6 +1148,7 @@ final class ShellModel: ObservableObject {
         controlMisses = [:]
         timelineLoading = false
         finishTranscript(nil)
+        for id in Array(pendingUploads.keys) { finishUpload(id, .failure(.failed)) }
     }
 
     /// Another Mac's turn: clears what the last one said and brings back the

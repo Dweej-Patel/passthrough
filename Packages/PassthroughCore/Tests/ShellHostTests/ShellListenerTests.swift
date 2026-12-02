@@ -671,6 +671,103 @@ final class ShellListenerTests: XCTestCase {
         XCTAssertEqual(sessions, ["no-such-session"])
     }
 
+    /// A pasted image arrives whole in the paste folder, and the phone hears its path.
+    func testUploadSavesTheFileAndAnswersItsPath() throws {
+        let listener = startListener()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("paste-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        listener.pasteFolder = PasteFolder(directory: folder, keep: 2)
+        let (c, probe) = readyClient(listener)
+        let image = Data((0..<(RemoteShell.uploadChunk * 2 + 77)).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let id = c.upload(image, name: "Screenshot.PNG")
+        wait(for: [probe.expect(self, "uploaded") { events in
+            events.contains { if case .uploaded(id, _, _) = $0 { return true } else { return false } }
+        }], timeout: 10)
+        let answer = probe.events.get().compactMap { e -> (String?, String?)? in
+            if case .uploaded(id, let path, let reason) = e { return (path, reason) } else { return nil }
+        }.first
+        let path = try XCTUnwrap(answer?.0, "refused: \(answer?.1 ?? "")")
+        XCTAssertTrue(path.hasPrefix(folder.path))
+        XCTAssertTrue(path.hasSuffix(".png"))
+        XCTAssertFalse(path.contains(" "))
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: path)), image)
+
+        // Only the newest `keep` stay.
+        for n in 0..<3 {
+            let more = c.upload(Data([UInt8(n)]), name: "x.jpg")
+            wait(for: [probe.expect(self, "uploaded \(n)") { events in
+                events.contains { if case .uploaded(more, _, _) = $0 { return true } else { return false } }
+            }], timeout: 5)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 2)
+    }
+
+    /// A file of many pieces goes a few at a time, each taken piece answered
+    /// `uploadReady`, and arrives whole.
+    func testLargeUploadIsPacedAndArrivesWhole() throws {
+        let listener = startListener()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("paste-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        listener.pasteFolder = PasteFolder(directory: folder)
+        let (c, probe) = readyClient(listener)
+        let pieces = ShellUpload.window * 3 + 1
+        let image = Data((0..<(RemoteShell.uploadChunk * (pieces - 1) + 5)).map { UInt8(truncatingIfNeeded: $0 &* 7) })
+        let id = c.upload(image, name: "big.jpg")
+        wait(for: [probe.expect(self, "uploaded") { events in
+            events.contains { if case .uploaded(id, _, _) = $0 { return true } else { return false } }
+        }], timeout: 20)
+        let path = probe.events.get().compactMap { e -> String? in if case .uploaded(id, let path?, _) = e { return path } else { return nil } }.first
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: try XCTUnwrap(path))), image)
+    }
+
+    /// Past `keepBytes`, older files go, but never the newest, nor one still being written.
+    func testPasteFolderKeepsAtMostKeepBytes() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("paste-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let paste = PasteFolder(directory: folder, keep: 10, keepBytes: 10)
+        let (unfinished, open) = try paste.create(extension: "png")
+        try open.write(contentsOf: Data(count: 6))
+        for _ in 0..<3 {
+            let (url, handle) = try paste.create(extension: "png")
+            try handle.write(contentsOf: Data(count: 6))
+            try handle.close()
+            paste.finished(url)
+        }
+        paste.prune()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unfinished.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 2)
+        try open.close()
+        paste.finished(unfinished)
+        // Just saved, though the oldest: spared, so the path the phone is sent exists.
+        paste.prune(sparing: unfinished)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unfinished.path))
+        paste.prune()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1)
+        let big = PasteFolder(directory: folder, keep: 10, keepBytes: 0)
+        big.prune()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1)
+    }
+
+    func testUploadRefusesWhatCantBePasted() {
+        let listener = startListener()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("paste-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        listener.pasteFolder = PasteFolder(directory: folder)
+        let (c, probe) = readyClient(listener)
+        let script = c.upload(Data("echo hi".utf8), name: "run.sh")
+        let huge = c.upload(Data(count: RemoteShell.maxUpload + 1), name: "big.png")
+        wait(for: [probe.expect(self, "both refused") { events in
+            let ids = events.compactMap { e -> String? in if case .uploaded(let id, nil, _) = e { return id } else { return nil } }
+            return ids.contains(script) && ids.contains(huge)
+        }], timeout: 10)
+        let reasons = Dictionary(uniqueKeysWithValues: probe.events.get().compactMap { e -> (String, String)? in
+            if case .uploaded(let id, nil, let reason?) = e { return (id, reason) } else { return nil }
+        })
+        XCTAssertEqual(reasons[script], ShellUpload.badRequest)
+        XCTAssertEqual(reasons[huge], ShellUpload.tooLarge)
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.count ?? 0, 0)
+    }
+
     /// `tail` asks for the end of a transcript only: the latest output, not the start.
     func testTranscriptTail() {
         let listener = startListener()

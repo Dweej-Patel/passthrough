@@ -102,6 +102,12 @@ public final class ShellListener: @unchecked Sendable {
         set { gate.clipSyncFactory.set(newValue) }
     }
 
+    /// Where files phones paste into sessions are saved (`upload`).
+    public var pasteFolder: PasteFolder {
+        get { gate.pasteFolder.get() }
+        set { gate.pasteFolder.set(newValue) }
+    }
+
     /// A phone started (`viewing`) or stopped seeing the screen. On the listener's queue.
     public var onScreenViewer: (@Sendable (_ phoneID: String, _ label: String, _ viewing: Bool) -> Void)? {
         get { gate.screenHandler.get() }
@@ -550,6 +556,8 @@ final class ShellGate: @unchecked Sendable {
     let accepting = Locked(true)
     let manager: ShellSessionManager
     let transcripts: TranscriptStore
+    /// Where pasted files (`upload`) are saved.
+    let pasteFolder = Locked(PasteFolder.shared)
     let eventHandler = Locked<(@Sendable (String) -> Void)?>(nil)
     let screenAccess = Locked<(@Sendable (String) -> Bool)?>(nil)
     let screenHandler = Locked<(@Sendable (_ phoneID: String, _ label: String, _ viewing: Bool) -> Void)?>(nil)
@@ -1057,7 +1065,7 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         case ShellEnvelope.ping, ShellEnvelope.pong:
             return nil
         case ShellEnvelope.list, ShellEnvelope.open, ShellEnvelope.attach, ShellEnvelope.input, ShellEnvelope.resize,
-             ShellEnvelope.close, ShellEnvelope.viewing:
+             ShellEnvelope.close, ShellEnvelope.viewing, ShellEnvelope.upload, ShellEnvelope.uploadData:
             return scopes.contains(Computers.scopeShell) ? nil : .notAllowed
         case ShellEnvelope.screenVideo, ShellEnvelope.clipSync:
             return scopes.contains(Computers.scopeScreen) ? nil : .screenNotAllowed
@@ -1100,6 +1108,8 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         clipSync?.stop()
         clipSync = nil
         releaseScreenView()
+        // A file half sent is no use to anyone.
+        for id in Array(uploads.keys) { dropUpload(id, reason: nil) }
         stream.onTerminated = nil
         stream.cancel()
         let onClose = self.onClose
@@ -1275,6 +1285,10 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
             guard role == .phone else { return fail(.notAllowed) }
             listsComputers = true
             sendComputerList()
+        case ShellEnvelope.upload:
+            beginUpload(message)
+        case ShellEnvelope.uploadData:
+            continueUpload(message)
         case ShellEnvelope.ping:
             send(ShellEnvelope(t: ShellEnvelope.pong))
         case ShellEnvelope.pong:
@@ -1283,6 +1297,101 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
             fail(.badRequest)
         }
     }
+
+    // MARK: Pasted files
+
+    /// A file being received (`upload`), written as its pieces arrive.
+    private struct Upload {
+        let folder: PasteFolder
+        let url: URL
+        let handle: FileHandle
+        let size: Int
+        var written = 0
+        /// When a piece last arrived: one the phone stopped sending is dropped after `ShellUpload.stall`.
+        var heard = DispatchTime.now()
+    }
+
+    private var uploads: [String: Upload] = [:]
+
+    private func beginUpload(_ message: ShellEnvelope) {
+        guard let id = message.upload, ShellUpload.isValidID(id) else { return fail(.badRequest) }
+        // The same id again: the phone has lost track of the first, so both end, and both sides agree.
+        guard uploads[id] == nil else { return dropUpload(id, reason: ShellUpload.badRequest) }
+        guard let ext = message.name.flatMap(ShellUpload.fileExtension), let size = message.size, size > 0 else {
+            return uploaded(id, reason: ShellUpload.badRequest)
+        }
+        guard size <= RemoteShell.maxUpload else { return uploaded(id, reason: ShellUpload.tooLarge) }
+        guard uploads.count < ShellUpload.maxInFlight, let folder = gate?.pasteFolder.get() else { return uploaded(id, reason: ShellUpload.busy) }
+        do {
+            let (url, handle) = try folder.create(extension: ext)
+            uploads[id] = Upload(folder: folder, url: url, handle: handle, size: size)
+            var reply = ShellEnvelope(t: ShellEnvelope.uploadReady)
+            reply.upload = id
+            send(reply)
+            watchUpload(id, after: ShellUpload.stall)
+        } catch {
+            ptLog(.warning, "shell: couldn't save a pasted file: \(error.localizedDescription)")
+            uploaded(id, reason: ShellUpload.failed)
+        }
+    }
+
+    private func continueUpload(_ message: ShellEnvelope) {
+        // Pieces of an upload already refused or ended are dropped: they were in flight.
+        guard let id = message.upload, var upload = uploads[id] else { return }
+        guard let data = message.data.flatMap({ Data(base64Encoded: $0) }), upload.written + data.count <= upload.size else {
+            return dropUpload(id, reason: ShellUpload.badRequest)
+        }
+        do {
+            try upload.handle.write(contentsOf: data)
+        } catch {
+            return dropUpload(id, reason: ShellUpload.failed)
+        }
+        upload.written += data.count
+        upload.heard = .now()
+        uploads[id] = upload
+        // Taken: the phone sends one more piece for each (`ShellUpload.window`).
+        guard message.done == true else {
+            var reply = ShellEnvelope(t: ShellEnvelope.uploadReady)
+            reply.upload = id
+            return send(reply)
+        }
+        guard upload.written == upload.size else { return dropUpload(id, reason: ShellUpload.badRequest) }
+        try? upload.handle.close()
+        uploads[id] = nil
+        upload.folder.finished(upload.url)
+        upload.folder.prune(sparing: upload.url)
+        gate?.event("\(label) pasted a file")
+        uploaded(id, path: upload.url.path)
+    }
+
+    /// Ends an unfinished upload, removing what was written, and says why (nil: says nothing).
+    private func dropUpload(_ id: String, reason: String?) {
+        guard let upload = uploads.removeValue(forKey: id) else { return }
+        try? upload.handle.close()
+        try? FileManager.default.removeItem(at: upload.url)
+        upload.folder.finished(upload.url)
+        if let reason { uploaded(id, reason: reason) }
+    }
+
+    /// Drops an upload the phone has sent nothing more of for `ShellUpload.stall`
+    /// (it gave up too), so it doesn't hold a slot and a file until the connection ends.
+    private func watchUpload(_ id: String, after delay: TimeInterval) {
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, let upload = self.uploads[id] else { return }
+            let quiet = Double(DispatchTime.now().uptimeNanoseconds - upload.heard.uptimeNanoseconds) / 1e9
+            guard quiet >= ShellUpload.stall else { return self.watchUpload(id, after: ShellUpload.stall - quiet) }
+            self.dropUpload(id, reason: ShellUpload.failed)
+        }
+    }
+
+    private func uploaded(_ id: String, path: String? = nil, reason: String? = nil) {
+        var reply = ShellEnvelope(t: ShellEnvelope.uploaded)
+        reply.upload = id
+        reply.path = path
+        reply.reason = reason
+        send(reply)
+    }
+
     /// Issues a screen pass on the work queue (it writes the Keychain), then answers.
     private func grantScreen(name: String, viewer: String) {
         guard let gate, let handler = gate.screenGrant.get() else { return fail(.badRequest) }

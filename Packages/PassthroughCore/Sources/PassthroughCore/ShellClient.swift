@@ -194,6 +194,10 @@ public final class ShellClient: @unchecked Sendable {
         case computerRevoked
         /// `computerList`: the computers this device gave access to the host, cleaned (`ComputerAccess.cleaned`).
         case computerList([ComputerAccess])
+        /// The answer to `upload`: where the host saved the file, or why it didn't
+        /// (a `ShellUpload` reason; `failed` when the connection ended, or the
+        /// host went `ShellUpload.stall` without taking more of it).
+        case uploaded(id: String, path: String?, reason: String?)
     }
 
     public enum ConnectError: Error, Sendable {
@@ -301,6 +305,17 @@ public final class ShellClient: @unchecked Sendable {
     private var rdpRequested = false
     /// `requestClipSync` was called and not yet answered: an `error` now is its refusal.
     private var clipRequested = false
+    /// An upload not yet answered `uploaded`: its bytes, how many have gone,
+    /// and when the host last said it took some (`uploadReady`).
+    private struct OutgoingUpload {
+        let data: Data
+        var sent = 0
+        var started = false
+        var heard = DispatchTime.now()
+    }
+
+    /// Uploads asked for (`upload`) and not yet answered. On `work`.
+    private var uploadsWaiting: [String: OutgoingUpload] = [:]
     /// When the winner last delivered anything.
     private var lastHeard = DispatchTime.now()
     /// A ping is out because the winner's path failed; cleared by anything heard.
@@ -591,6 +606,58 @@ public final class ShellClient: @unchecked Sendable {
     /// whenever the list changes while this connection lasts. An older host answers `.failed(.badRequest)`.
     public func listComputers() {
         command(ShellEnvelope(t: ShellEnvelope.listComputers))
+    }
+
+    /// Sends a file to paste (`upload`): asked first, its bytes once the host is
+    /// ready for them. Answered `.uploaded` with the returned id.
+    @discardableResult
+    public func upload(_ data: Data, name: String) -> String {
+        let id = UUID().uuidString.lowercased()
+        var m = ShellEnvelope(t: ShellEnvelope.upload)
+        m.upload = id
+        m.name = name
+        m.size = data.count
+        work.async { [self] in
+            guard active else { return emit(.uploaded(id: id, path: nil, reason: ShellUpload.failed)) }
+            uploadsWaiting[id] = OutgoingUpload(data: data)
+            enqueue(m)
+            watchUpload(id, after: ShellUpload.stall)
+        }
+        return id
+    }
+
+    /// The host took the start of an upload, or one more piece (`uploadReady`):
+    /// the bytes go in `uploadData` lines, `done` on the last, at most
+    /// `ShellUpload.window` pieces ahead of what the host has taken. So a
+    /// large file never sits in front of a `ping` for long, and every piece
+    /// taken is heard from the host.
+    private func sendUpload(_ id: String) {
+        guard var upload = uploadsWaiting[id] else { return }
+        upload.heard = .now()
+        var pieces = upload.started ? 1 : ShellUpload.window
+        upload.started = true
+        while pieces > 0, upload.sent < upload.data.count {
+            let end = min(upload.sent + RemoteShell.uploadChunk, upload.data.count)
+            var m = ShellEnvelope(t: ShellEnvelope.uploadData)
+            m.upload = id
+            m.data = upload.data.subdata(in: (upload.data.startIndex + upload.sent)..<(upload.data.startIndex + end)).base64EncodedString()
+            if end == upload.data.count { m.done = true }
+            enqueue(m)
+            upload.sent = end
+            pieces -= 1
+        }
+        uploadsWaiting[id] = upload
+    }
+
+    /// Gives up on an upload the host hasn't taken more of for `ShellUpload.stall`.
+    private func watchUpload(_ id: String, after delay: TimeInterval) {
+        work.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, let upload = self.uploadsWaiting[id] else { return }
+            let quiet = Double(DispatchTime.now().uptimeNanoseconds - upload.heard.uptimeNanoseconds) / 1e9
+            guard quiet >= ShellUpload.stall else { return self.watchUpload(id, after: ShellUpload.stall - quiet) }
+            self.uploadsWaiting[id] = nil
+            self.emit(.uploaded(id: id, path: nil, reason: ShellUpload.failed))
+        }
     }
 
     /// Asks for a session's recorded output; `tail` (bytes) asks for its end only.
@@ -930,6 +997,12 @@ public final class ShellClient: @unchecked Sendable {
                 emit(.transcriptResize(session: id, cols: cols, rows: rows, ref: message.ref))
             }
             emit(.transcript(session: id, data, done: message.done ?? false, ref: message.ref))
+        case ShellEnvelope.uploadReady:
+            if let id = message.upload { sendUpload(id) }
+        case ShellEnvelope.uploaded:
+            guard let id = message.upload else { return }
+            uploadsWaiting[id] = nil
+            emit(.uploaded(id: id, path: message.path, reason: message.path == nil ? (message.reason ?? ShellUpload.failed) : nil))
         case ShellEnvelope.error where clipRequested && message.ref == nil && message.session == nil:
             clipRequested = false
             screenRequested = false
@@ -1101,6 +1174,8 @@ public final class ShellClient: @unchecked Sendable {
         current = nil
         goneSessions = []
         probing = false
+        for id in uploadsWaiting.keys { emit(.uploaded(id: id, path: nil, reason: ShellUpload.failed)) }
+        uploadsWaiting = [:]
     }
 
     private func emit(_ event: Event) {
