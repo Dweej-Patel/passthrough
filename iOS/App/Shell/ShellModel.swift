@@ -211,6 +211,8 @@ final class ShellModel: ObservableObject {
     private var pendingTranscripts: [String: PendingTranscript] = [:]
     private struct PendingTranscript {
         let ref: Int
+        /// This request's own, for its timer: refs start again with each connection.
+        let token = UUID()
         var replay = ShellReplay.Collector()
         let continuation: CheckedContinuation<[ShellReplayChunk]?, Never>
     }
@@ -901,11 +903,12 @@ final class ShellModel: ObservableObject {
         finishTranscript(id, nil)
         return await withCheckedContinuation { continuation in
             let ref = client.requestTranscript(id, tail: tail)
-            pendingTranscripts[id] = PendingTranscript(ref: ref, continuation: continuation)
+            let pending = PendingTranscript(ref: ref, continuation: continuation)
+            pendingTranscripts[id] = pending
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(30))
-                // Only this request's timer ends it, not an earlier one for the same session.
-                guard let self, self.pendingTranscripts[id]?.ref == ref else { return }
+                // Only this request's timer ends it, not an earlier one for the same session (on this connection or one before).
+                guard let self, self.pendingTranscripts[id]?.token == pending.token else { return }
                 self.finishTranscript(id, nil)
             }
         }

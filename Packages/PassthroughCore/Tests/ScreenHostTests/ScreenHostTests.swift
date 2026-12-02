@@ -814,6 +814,36 @@ final class ScreenVideoStreamerTests: XCTestCase {
         XCTAssertEqual(capture.sources.get().last, .own(2, maxSide: 640, scale: 1))
     }
 
+    /// A choice of a display fails while the phone chooses another and then that one again: the
+    /// failure ends the first choice only, and the last is tried again, not given up for the main one.
+    func testAFailedChoiceDoesntUndoANewerChoiceOfTheSameDisplay() {
+        let capture = FakeCapture(width: 640, height: 400)
+        let displays = FakeDisplays()
+        displays.all.set([.init(id: 1, name: "Built-in Display", main: true), .init(id: 2, name: "Studio Display"),
+                          .init(id: 3, name: "Sidecar Display")])
+        let streamer = ScreenVideoStreamer(capture: { capture }, input: { _ in RecordingInput() }, displays: displays)
+        let (mac, phone) = MemoryPipe.pair()
+        streamer.start(stream: mac, initialBytes: Data()) {}
+        addTeardownBlock { streamer.stop() }
+        let events = Locked<[ScreenVideoClient.Event]>([])
+        let client = ScreenVideoClient(stream: phone, layout: .init(width: 640, height: 640, fit: .mac),
+                                       queue: DispatchQueue(label: "test")) { event in events.set(events.get() + [event]) }
+        client.start()
+        func said() -> [(UInt32, UInt32)] {
+            events.get().compactMap { if case let .displays(_, showing, pick) = $0 { (showing, pick) } else { nil } }
+        }
+        waitUntil("listed") { !said().isEmpty }
+        capture.startDelay.set(0.4)
+        capture.failOnce.set([2])
+        client.relayout(.init(width: 640, height: 640, fit: .mac, display: 2, pick: 1))
+        client.relayout(.init(width: 640, height: 640, fit: .mac, display: 3, pick: 2))
+        client.relayout(.init(width: 640, height: 640, fit: .mac, display: 2, pick: 3))
+        waitUntil("the latest answered", timeout: 6) { said().last?.1 == 3 }
+        spin(0.5)
+        XCTAssertEqual(said().last?.0, 2)
+        XCTAssertEqual(capture.sources.get().last, .own(2, maxSide: 640, scale: 1))
+    }
+
     /// The Mac's main display changed while the old one showed: the phone asks for the new main
     /// one by its number, and that starts a capture of it, after which asking for 0 starts nothing.
     func testTheNewMainDisplayAskedForByNumberIsShownAsTheMainOne() {
@@ -1570,9 +1600,18 @@ private final class FakeCapture: FrameCapturing, @unchecked Sendable {
 
     /// The frame rate of each start, in order.
     let rates = Locked<[Int]>([])
+    /// Each start takes this long (seconds); a start of one of the Mac's displays here fails, once.
+    let startDelay = Locked(0.0)
+    let failOnce = Locked<Set<CGDirectDisplayID>>([])
 
     func start(_ source: CaptureSource, fps: Int, queue: DispatchQueue, frame: @escaping (CVPixelBuffer, Double) -> Void,
                stopped: @escaping (Error?) -> Void) async throws -> (width: Int, height: Int, display: CGRect) {
+        if startDelay.get() > 0 { try? await Task.sleep(for: .seconds(startDelay.get())) }
+        if case let .own(id, _, _) = source, failOnce.get().contains(id) {
+            failOnce.set(failOnce.get().subtracting([id]))
+            sources.set(sources.get() + [source])
+            throw CocoaError(.featureUnsupported)
+        }
         self.queue.set(queue)
         rates.set(rates.get() + [fps])
         ended.set(stopped)

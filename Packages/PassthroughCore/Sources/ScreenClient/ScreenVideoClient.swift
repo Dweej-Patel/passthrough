@@ -50,7 +50,7 @@ public final class ScreenVideoClient: @unchecked Sendable {
         /// What the stream shows from now (the answer to each layout).
         case fitted(ScreenVideoWire.Fit)
         /// The Mac's own displays, the one the stream shows now (0 on a display made for this device),
-        /// and the one this device last asked for (`Layout.display`), which `showing` answers.
+        /// and the number of this device's last choice of one (`Layout.pick`), which `showing` answers.
         case displays([ScreenVideoWire.Display], showing: UInt32, pick: UInt32)
         /// The Mac's pointer at (`x`, `y`), each 0…1 across the stream; or not on it.
         case cursor(x: Double, y: Double, visible: Bool)

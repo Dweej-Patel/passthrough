@@ -176,6 +176,9 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     /// The number of the phone's last choice of display (its hello's `pick`), told back with the
     /// list so it can tell which of its requests the list answers.
     private var askedPick: UInt32 = 0
+    /// The phone's choice (`Hello.pick`) the capture last started was for: a failure of it is told
+    /// apart from a newer choice of the same display, which is tried again rather than given up.
+    private var appliedPick: UInt32 = 0
     /// A `curtain` that came before capture was up.
     private var wantsCurtain: Bool?
     /// The Mac's displays are hidden for this phone (the Mac's last answer).
@@ -613,6 +616,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         guard !stopped, let key = target else { return }
         if let applied, applied == key { return }
         applied = key
+        appliedPick = wanted?.pick ?? 0
         starting = true
         captureGeneration += 1
         let generation = captureGeneration
@@ -716,6 +720,11 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         }
         // The display the phone chose can't be captured (it went as this started): the main one.
         if fit == .mac, chosen, let display = applied?.display, wanted?.display == display {
+            // The phone chose it again while this started: tried once more, for that choice.
+            if wanted?.pick != appliedPick {
+                applied = nil
+                return applyWanted()
+            }
             ptLog(.warning, "screen: can't capture the display a phone chose: \(error); showing the main one")
             wanted?.display = 0
             applied = nil
@@ -744,8 +753,9 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         shownChosen = fit == .mac && chosen
         // The display asked for isn't shown (it isn't there, or is the main one): the main one is
         // what's wanted now, so the phone asking for that next doesn't start this capture again.
+        // Unless the phone chose it again while this started: that choice is tried next.
         if fellBackFrom != 0 {
-            if wanted?.display == fellBackFrom { wanted?.display = 0 }
+            if wanted?.display == fellBackFrom, wanted?.pick == appliedPick { wanted?.display = 0 }
             applied?.display = 0
         }
         displayRect = display

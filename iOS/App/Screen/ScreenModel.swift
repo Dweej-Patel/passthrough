@@ -93,6 +93,8 @@ final class ScreenModel: ObservableObject {
     /// `choose`, which numbers each choice (`pick`) so the Mac's answer to it can be told apart.
     private var chosenDisplay: UInt32 = 0
     private var pick: UInt32 = 0
+    /// The choice the Mac's latest `displays` answers.
+    private var answeredPick: UInt32 = 0
     /// The user's choice of what matters most on a slow link, kept for the next view.
     @Published private(set) var quality = ScreenModel.qualitySetting
     /// The user's choice of text size on a display made for this device: the display's
@@ -409,6 +411,7 @@ final class ScreenModel: ObservableObject {
         shownDisplay = 0
         chosenDisplay = 0
         pick = 0
+        answeredPick = 0
         // Choosing one of the Mac's displays turned this off for that view only (`showDisplay`).
         fitsDevice = Self.fitsDeviceSetting
         otherViewers = []
@@ -609,6 +612,7 @@ final class ScreenModel: ObservableObject {
         case let .displays(displays, showing, answered):
             macDisplays = displays
             shownDisplay = showing
+            answeredPick = answered
             // The Mac went back to its main display (the one chosen was unplugged, turned off, or
             // couldn't be shown): so does the choice, and the Mac is told, so choosing it again asks again.
             // Only an answer to the latest choice (`pick`): one to an earlier pick still on its way isn't,
@@ -1455,7 +1459,8 @@ final class ScreenModel: ObservableObject {
             // Except the main one when the Mac's main display changed while it showed the one that was
             // main: asked for once by its number, the Mac starts a capture of its main one now. The choice
             // stays 0 (the Mac goes back to 0 itself), so a later change of quality starts nothing again.
-            if !fitsDevice, request == 0, fitted == .mac, shownDisplay != 0, shownDisplay != id {
+            // Not while the choice of it is still on its way: the Mac is about to show it anyway.
+            if !fitsDevice, request == 0, answeredPick == pick, fitted == .mac, shownDisplay != 0, shownDisplay != id {
                 macStream?.relayout(layout(display: id))
             }
             return
