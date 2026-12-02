@@ -659,7 +659,8 @@ final class ShellListenerTests: XCTestCase {
         }
         XCTAssertTrue(String(decoding: text, as: UTF8.self).contains("hist-42\r\n"))
         // With a `ref`, the refusal is still the transcript's, not an `open`'s.
-        c.requestTranscript("no-such-session", ref: 9)
+        let refused = c.requestTranscript("no-such-session")
+        XCTAssertLessThan(refused, 0)
         wait(for: [probe.expect(self, "unknown transcript") { _ in probe.failures.contains(.noSuchSession) }], timeout: 5)
         XCTAssertFalse(probe.events.get().contains { if case .openFailed = $0 { return true } else { return false } })
         // The failure names the session it was about, so a phone can tell
@@ -773,13 +774,14 @@ final class ShellListenerTests: XCTestCase {
         wait(for: [probe.expect(self, "ended") { $0.contains { if case .ended(id, _) = $0 { return true } else { return false } } }],
              timeout: 20)
         // Two requests for the same session at once: each piece names the one it answers.
-        c.requestTranscript(id, ref: 1)
-        c.requestTranscript(id, tail: 2048, ref: 2)
+        let all = c.requestTranscript(id)
+        let end = c.requestTranscript(id, tail: 2048)
+        XCTAssertNotEqual(all, end)
         wait(for: [probe.expect(self, "both transcripts done") { events in
-            Set(events.compactMap { if case .transcript(id, _, true, let ref) = $0 { return ref } else { return nil } }) == [1, 2]
+            Set(events.compactMap { if case .transcript(id, _, true, let ref) = $0 { return ref } else { return nil } }) == [all, end]
         }], timeout: 5)
         let text = probe.events.get().reduce(Data()) { acc, e in
-            if case .transcript(id, let d, _, 2) = e { return acc + d } else { return acc }
+            if case .transcript(id, let d, _, end) = e { return acc + d } else { return acc }
         }
         XCTAssertLessThanOrEqual(text.count, 2048)
         XCTAssertTrue(String(decoding: text, as: UTF8.self).contains("last-42\r\n"))
@@ -787,7 +789,7 @@ final class ShellListenerTests: XCTestCase {
         // The host starts a tail at a line, not partway through one.
         XCTAssertTrue(String(decoding: text, as: UTF8.self).hasPrefix("filler-"), String(decoding: text.prefix(40), as: UTF8.self))
         let whole = probe.events.get().reduce(Data()) { acc, e in
-            if case .transcript(id, let d, _, 1) = e { return acc + d } else { return acc }
+            if case .transcript(id, let d, _, all) = e { return acc + d } else { return acc }
         }
         XCTAssertTrue(String(decoding: whole, as: UTF8.self).contains("first-42\r\n"))
         XCTAssertFalse(probe.events.get().contains { if case .transcript(_, _, _, nil) = $0 { return true } else { return false } })
