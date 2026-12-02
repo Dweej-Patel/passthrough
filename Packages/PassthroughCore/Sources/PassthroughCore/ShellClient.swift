@@ -290,6 +290,9 @@ public final class ShellClient: @unchecked Sendable {
     /// and as answers are delivered, so under `opensLock`, not on `work`.
     private let opensLock = NSLock()
     private var lastOpenRef = 0
+    /// `transcript` refs count down from -1, so they never meet an `open`'s
+    /// (which count up from 1): an `error` with a negative ref refuses a transcript.
+    private var lastTranscriptRef = 0
     private var overtakenThrough = 0
     private var answeredThrough = 0
     /// `requestScreen` was called: lines are read only up to `screenReady`.
@@ -298,9 +301,6 @@ public final class ShellClient: @unchecked Sendable {
     private var rdpRequested = false
     /// `requestClipSync` was called and not yet answered: an `error` now is its refusal.
     private var clipRequested = false
-    /// The `ref`s of `transcript` requests not yet done: an `error` carrying one
-    /// refuses that request, not an `open`. On `work`.
-    private var transcriptRefs: Set<Int> = []
     /// When the winner last delivered anything.
     private var lastHeard = DispatchTime.now()
     /// A ping is out because the winner's path failed; cleared by anything heard.
@@ -594,17 +594,21 @@ public final class ShellClient: @unchecked Sendable {
     }
 
     /// Asks for a session's recorded output; `tail` (bytes) asks for its end only.
-    /// `ref` comes back on every piece (and on a refusal), to tell this request
-    /// from an earlier one for the same session still arriving.
-    public func requestTranscript(_ session: String, tail: Int? = nil, ref: Int? = nil) {
+    /// Returns the request's `ref` (negative), which comes back on every piece and
+    /// on a refusal, to tell this request from an earlier one for the same session
+    /// still arriving. A host that doesn't echo it (a PC's, so far) sends none.
+    @discardableResult
+    public func requestTranscript(_ session: String, tail: Int? = nil) -> Int {
+        opensLock.lock()
+        lastTranscriptRef -= 1
+        let ref = lastTranscriptRef
+        opensLock.unlock()
         var m = ShellEnvelope(t: ShellEnvelope.transcript)
         m.session = session
         m.tail = tail
         m.ref = ref
-        work.async { [self] in
-            if let ref { transcriptRefs.insert(ref) }
-            enqueue(m)
-        }
+        command(m)
+        return ref
     }
 
     // MARK: Connection (on `work`)
@@ -925,7 +929,6 @@ public final class ShellClient: @unchecked Sendable {
             if let cols = message.cols, let rows = message.rows, ShellReplay.isValid(cols: cols, rows: rows) {
                 emit(.transcriptResize(session: id, cols: cols, rows: rows, ref: message.ref))
             }
-            if message.done == true, let ref = message.ref { transcriptRefs.remove(ref) }
             emit(.transcript(session: id, data, done: message.done ?? false, ref: message.ref))
         case ShellEnvelope.error where clipRequested && message.ref == nil && message.session == nil:
             clipRequested = false
@@ -941,8 +944,8 @@ public final class ShellClient: @unchecked Sendable {
             let reason = ShellError(rawValue: message.reason ?? "") ?? .badRequest
             // The Mac did not attach the session `attach` named: stop sending it input it would refuse.
             if reason == .noSuchSession, let id = message.session, current == id { current = nil }
-            if let ref = message.ref, transcriptRefs.remove(ref) != nil {
-                // A refused `transcript`: its own answer, not an `open`'s.
+            if let ref = message.ref, ref < 0 {
+                // A refused `transcript` (`requestTranscript`): its own answer, not an `open`'s.
                 emit(.failed(reason, session: message.session))
             } else if let ref = message.ref {
                 let onEvent = self.onEvent
@@ -1098,7 +1101,6 @@ public final class ShellClient: @unchecked Sendable {
         current = nil
         goneSessions = []
         probing = false
-        transcriptRefs = []
     }
 
     private func emit(_ event: Event) {

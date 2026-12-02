@@ -209,7 +209,6 @@ final class ShellModel: ObservableObject {
     /// an earlier request for the same session (a peek, say) still arriving.
     private var pendingTranscript: (id: String, ref: Int, replay: ShellReplay.Collector,
                                     continuation: CheckedContinuation<[ShellReplayChunk]?, Never>)?
-    private var lastTranscriptRef = 0
     private var observers: [NSObjectProtocol] = []
     private var watcherChanges: AnyCancellable?
     /// Notices turned on or off, or a new device token: the Mac connected now hears.
@@ -883,11 +882,9 @@ final class ShellModel: ObservableObject {
         #endif
         guard let client else { return nil }
         finishTranscript(nil)
-        lastTranscriptRef += 1
-        let ref = lastTranscriptRef
         return await withCheckedContinuation { continuation in
+            let ref = client.requestTranscript(id, tail: tail)
             pendingTranscript = (id, ref, ShellReplay.Collector(), continuation)
-            client.requestTranscript(id, tail: tail, ref: ref)
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(30))
                 // Only this request's timer ends it, not an earlier one for the same session.
