@@ -146,10 +146,13 @@ public final class ShellClient: @unchecked Sendable {
         /// Another connection took the session over.
         case detached(session: String)
         case history([ShellHistoryEntry])
-        case transcript(session: String, Data, done: Bool)
+        /// `ref`: the one the request carried (`requestTranscript`), so a
+        /// phone can tell two requests for the same session apart; nil from a
+        /// host that doesn't echo it.
+        case transcript(session: String, Data, done: Bool, ref: Int?)
         /// The recorded terminal took this size here: the `transcript` data that
         /// follows was drawn for it. Comes first, then wherever the size changed.
-        case transcriptResize(session: String, cols: Int, rows: Int)
+        case transcriptResize(session: String, cols: Int, rows: Int, ref: Int?)
         /// The Mac refused something; after `.notAuthorized` the connection closes.
         /// `session` is the one the refused request named, if it named one.
         case failed(ShellError, session: String?)
@@ -287,6 +290,9 @@ public final class ShellClient: @unchecked Sendable {
     /// and as answers are delivered, so under `opensLock`, not on `work`.
     private let opensLock = NSLock()
     private var lastOpenRef = 0
+    /// `transcript` refs count down from -1, so they never meet an `open`'s
+    /// (which count up from 1): an `error` with a negative ref refuses a transcript.
+    private var lastTranscriptRef = 0
     private var overtakenThrough = 0
     private var answeredThrough = 0
     /// `requestScreen` was called: lines are read only up to `screenReady`.
@@ -587,10 +593,22 @@ public final class ShellClient: @unchecked Sendable {
         command(ShellEnvelope(t: ShellEnvelope.listComputers))
     }
 
-    public func requestTranscript(_ session: String) {
+    /// Asks for a session's recorded output; `tail` (bytes) asks for its end only.
+    /// Returns the request's `ref` (negative), which comes back on every piece and
+    /// on a refusal, to tell this request from an earlier one for the same session
+    /// still arriving. A host that doesn't echo it (a PC's, so far) sends none.
+    @discardableResult
+    public func requestTranscript(_ session: String, tail: Int? = nil) -> Int {
+        opensLock.lock()
+        lastTranscriptRef -= 1
+        let ref = lastTranscriptRef
+        opensLock.unlock()
         var m = ShellEnvelope(t: ShellEnvelope.transcript)
         m.session = session
+        m.tail = tail
+        m.ref = ref
         command(m)
+        return ref
     }
 
     // MARK: Connection (on `work`)
@@ -909,9 +927,9 @@ public final class ShellClient: @unchecked Sendable {
         case ShellEnvelope.transcriptData:
             guard let id = message.session, let data = message.data.flatMap({ Data(base64Encoded: $0) }) else { return }
             if let cols = message.cols, let rows = message.rows, ShellReplay.isValid(cols: cols, rows: rows) {
-                emit(.transcriptResize(session: id, cols: cols, rows: rows))
+                emit(.transcriptResize(session: id, cols: cols, rows: rows, ref: message.ref))
             }
-            emit(.transcript(session: id, data, done: message.done ?? false))
+            emit(.transcript(session: id, data, done: message.done ?? false, ref: message.ref))
         case ShellEnvelope.error where clipRequested && message.ref == nil && message.session == nil:
             clipRequested = false
             screenRequested = false
@@ -926,7 +944,10 @@ public final class ShellClient: @unchecked Sendable {
             let reason = ShellError(rawValue: message.reason ?? "") ?? .badRequest
             // The Mac did not attach the session `attach` named: stop sending it input it would refuse.
             if reason == .noSuchSession, let id = message.session, current == id { current = nil }
-            if let ref = message.ref {
+            if let ref = message.ref, ref < 0 {
+                // A refused `transcript` (`requestTranscript`): its own answer, not an `open`'s.
+                emit(.failed(reason, session: message.session))
+            } else if let ref = message.ref {
                 let onEvent = self.onEvent
                 callbackQueue.async { [self] in
                     answered(ref)
