@@ -133,8 +133,8 @@ final class ShellTerminalController: ObservableObject {
     /// Code attaches it, a shell gets its path.
     private func pasteImage() {
         guard !sendingImage, let target = shown, shell.activeSession == target else { return }
-        // An image there that `read` couldn't use is one too large even made smaller.
-        guard let image = ClipboardImage.read() else { return showImageProblem(UIPasteboard.general.hasImages ? .tooLarge : .failed) }
+        // An image `read` couldn't use is one too large even made smaller, or one it can't read at all.
+        guard let image = ClipboardImage.read() else { return showImageProblem(UIPasteboard.general.image != nil ? .tooLarge : .failed) }
         sendingImage = true
         imageProblem = nil
         Task { [weak self] in

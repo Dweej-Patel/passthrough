@@ -738,6 +738,9 @@ final class ShellListenerTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 2)
         try open.close()
         paste.finished(unfinished)
+        // Just saved, though the oldest: spared, so the path the phone is sent exists.
+        paste.prune(sparing: unfinished)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unfinished.path))
         paste.prune()
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1)
         let big = PasteFolder(directory: folder, keep: 10, keepBytes: 0)

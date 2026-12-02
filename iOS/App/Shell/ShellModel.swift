@@ -1103,7 +1103,8 @@ final class ShellModel: ObservableObject {
     private var pendingUploads: [String: CheckedContinuation<Result<String, UploadFailure>, Never>] = [:]
 
     /// Sends a file (an image) to the computer to paste into a session: the
-    /// path it was saved at there, or why not. Gives up after two minutes.
+    /// path it was saved at there, or why not. Gives up once the host has
+    /// taken nothing more of it for `ShellUpload.stall`, or the connection ends.
     func upload(_ data: Data, name: String) async -> Result<String, UploadFailure> {
         #if DEBUG
         if Self.demoState != nil { return .success("/Users/me/Library/Caches/com.nerdevs.passthrough/Pasted/pasted-demo.png") }

@@ -14,6 +14,10 @@ public final class PasteFolder: @unchecked Sendable {
     /// Names of files still being written (`create` until `finished`): pruning leaves them alone.
     private var writing: Set<String> = []
 
+    /// The one for the default folder, shared by every listener (USB and Wi-Fi,
+    /// iroh), so each prune knows the files the others are writing.
+    public static let shared = PasteFolder()
+
     public init(directory: URL = PasteFolder.defaultDirectory(), keep: Int = 30, keepBytes: Int = 256 << 20) {
         self.directory = directory
         self.keep = max(1, keep)
@@ -53,8 +57,9 @@ public final class PasteFolder: @unchecked Sendable {
     }
 
     /// Drops all but the newest `keep` files, and older ones past `keepBytes` in
-    /// all; never one still being written.
-    func prune() {
+    /// all; never one still being written, nor `sparing` (the file just saved,
+    /// whose path is about to be answered, however long ago it was started).
+    func prune(sparing: URL? = nil) {
         lock.lock(); defer { lock.unlock() }
         let fm = FileManager.default
         let keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey]
@@ -67,7 +72,7 @@ public final class PasteFolder: @unchecked Sendable {
         var total = 0
         for (index, file) in newestFirst.enumerated() {
             total += file.size
-            guard !writing.contains(file.url.lastPathComponent) else { continue }
+            guard !writing.contains(file.url.lastPathComponent), file.url.lastPathComponent != sparing?.lastPathComponent else { continue }
             if index >= keep || (index > 0 && total > keepBytes) { try? fm.removeItem(at: file.url) }
         }
     }

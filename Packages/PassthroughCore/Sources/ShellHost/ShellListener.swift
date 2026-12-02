@@ -557,7 +557,7 @@ final class ShellGate: @unchecked Sendable {
     let manager: ShellSessionManager
     let transcripts: TranscriptStore
     /// Where pasted files (`upload`) are saved.
-    let pasteFolder = Locked(PasteFolder())
+    let pasteFolder = Locked(PasteFolder.shared)
     let eventHandler = Locked<(@Sendable (String) -> Void)?>(nil)
     let screenAccess = Locked<(@Sendable (String) -> Bool)?>(nil)
     let screenHandler = Locked<(@Sendable (_ phoneID: String, _ label: String, _ viewing: Bool) -> Void)?>(nil)
@@ -1359,7 +1359,7 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         try? upload.handle.close()
         uploads[id] = nil
         upload.folder.finished(upload.url)
-        upload.folder.prune()
+        upload.folder.prune(sparing: upload.url)
         gate?.event("\(label) pasted a file")
         uploaded(id, path: upload.url.path)
     }
