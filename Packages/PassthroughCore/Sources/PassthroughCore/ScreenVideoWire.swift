@@ -240,7 +240,7 @@ public enum ScreenVideoWire {
         case device = 1
     }
 
-    public struct Modifiers: OptionSet, Sendable {
+    public struct Modifiers: OptionSet, Codable, Sendable {
         public let rawValue: UInt8
         public init(rawValue: UInt8) { self.rawValue = rawValue }
         public static let command = Modifiers(rawValue: 1)

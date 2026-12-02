@@ -136,6 +136,23 @@ these steps as written and check each one before building.
 
 ### Added
 
+* **Mac: macros for another Mac's screen.** A Mac screen window has a
+  *Macros* menu at the top, with any macro you pin as its own button: keys this
+  Mac would keep for itself (⌃← and ⌃→ for the other Mac's desktops, ⌃↑ for
+  Mission Control, ⌘Space), text, the 🌐 key (two presses start dictation
+  there) and pauses, in any order. Make and change them in Settings ▸ Macros.
+  *Hold 🌐* holds the other Mac's 🌐 key down until you click again
+  (push-to-talk dictation with its microphone). *Type* opens a box on this
+  Mac, so this Mac's dictation (Wispr Flow too, whose text didn't reach the
+  other Mac) and input methods work; Send types it on the other Mac.
+* **Mac: this Mac's microphone for another Mac.** A Mac screen window's
+  *Microphone* button sends this Mac's microphone to the other Mac's
+  *Passthrough Microphone* input, as an iPhone's screen view can, so
+  dictation there (the Mac's own, or Wispr Flow set to that input) hears you
+  here. A screen pass could not be the microphone before; it still can't
+  hear the other Mac's sound or hide its display. Both Macs need this build,
+  and the other Mac needs *Phone as microphone* installed (Settings ▸ Remote
+  Shell). macOS asks this Mac for the microphone the first time.
 * **iPhone and iPad: see any of the Mac's displays.** A Mac with more than
   one display lists each by name at the top of the *Desktops* menu; choose one
   to see and control it instead of the main display. The choice lasts for the

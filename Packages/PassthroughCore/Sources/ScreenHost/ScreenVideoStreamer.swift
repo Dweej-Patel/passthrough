@@ -90,8 +90,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     private let viewer: (phoneID: String, name: String)?
     private let viewerID = UUID()
     /// A screen pass's view (another Mac's): it sees and controls the screen,
-    /// but never hides the Mac's displays from whoever is at it, nor ends the
-    /// other views (Use Here).
+    /// and may be its microphone, but never hides the Mac's displays from whoever
+    /// is at it, hears the Mac, nor ends the other views (Use Here).
     private let restricted: Bool
 
     // On `queue`.
@@ -329,9 +329,9 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         case let .curtain(hidden):
             // Refused, and said so: the displays stay as they are.
             if restricted { write(ScreenVideoWire.encode(.curtained(false)), frame: false) } else { setCurtain(hidden) }
-        // A screen pass's view is never this Mac's microphone.
-        case let .microphone(on):
-            if restricted { write(ScreenVideoWire.encode(.microphoneState(on ? .failed : .off)), frame: false) } else { setMicrophone(on) }
+        // A screen pass's view may be this Mac's microphone too (another Mac's, for dictation there): what it could
+        // say into an app, it can already type into any app.
+        case let .microphone(on): setMicrophone(on)
         case let .voice(samples): if voiceOn { voice?.play(samples) }
         case let .function(down): heardInput(); input?.function(down)
         // A screen pass's view sees the screen; it doesn't hear the Mac.
