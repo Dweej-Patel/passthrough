@@ -88,6 +88,7 @@ final class DeviceDisplay: DeviceDisplaying {
             descriptor.serialNum = Self.serial
             guard let made = CGVirtualDisplay(descriptor: descriptor) else { throw Failure.unavailable }
             display = made
+            recentID = made.displayID
             maxSide = side
             Self.owner = me
             ptLog(.info, "screen: made a display for the phone")
@@ -126,7 +127,11 @@ final class DeviceDisplay: DeviceDisplaying {
         return id
     }
 
-    static let vendor: UInt32 = 0x5054
+    nonisolated static let vendor: UInt32 = 0x5054
+
+    /// This one's display, or the last it made once that's closed: a closed one stays
+    /// online, and the Mac's own displays may still mirror it, for a moment after.
+    private(set) var recentID: CGDirectDisplayID?
 
     private static func physicalDisplays(besides id: CGDirectDisplayID) -> [CGDirectDisplayID] {
         onlineDisplays().filter { $0 != id && CGDisplayVendorNumber($0) != vendor }

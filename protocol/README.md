@@ -705,6 +705,24 @@ Mac → phone:
   while the Mac is silent, and one is left out when frames are waiting to go
   out: sound is for now or never. The phone plays them through a small
   buffer (it starts once 80 ms wait; over 400 ms the oldest are dropped).
+- `13` displays: showing u32, asked u32, count u8, then for each of the
+  Mac's own displays: id u32, flags u8 (bit 0: the main display), name
+  length u8, name (UTF-8, at most 64 characters and 255 bytes, cut between
+  characters); at most 16, the main one first.
+  The displays the phone can ask to see (`hello`'s display), the one the
+  stream shows now (0 on a display made for the phone, or while the main
+  one isn't known yet), and the display the phone's last `hello` asked for,
+  as it sent it: `showing` is the answer to that request, so a phone that
+  asked again meanwhile can tell an answer to an earlier one. Not listed:
+  a display made for a phone, and one that mirrors another (except this
+  view's own display made for the phone, or the one it just closed, which
+  goes when one of them is asked for). Sent after `fitted` with each new
+  capture, and when the list, the one showing or the one asked for changes
+  (the Mac looks every 2 s, not while a capture starts). If the display the
+  phone chose is no longer listed, or its capture ends, the Mac goes back
+  to its main one, as when the phone asks for 0. A screen pass's view gets
+  none and always sees the main display. A Mac from before this sends
+  none; a viewer that doesn't know the type skips it.
 
 Phone → Mac:
 - `16` hello: width u16, height u16, fit u8, codecs u8 (bit 0 H.264, which
@@ -715,7 +733,11 @@ Phone → Mac:
   takes; 1 smooth: the phone's rate, half again the bitrate above 60 fps;
   2 fast: the phone's rate, ¾ size from the start and shrinking sooner),
   space u8 (fit 1 only: the display's size against the stream's in percent,
-  50–200; the phone offers 80 for larger text, 100, 125 for more room).
+  50–200; the phone offers 80 for larger text, 100, 125 for more room),
+  display u32 (fit 0 only: which of the Mac's displays, an id from
+  `displays`; 0, left out (a phone from before this), or one that isn't
+  there shows the main display. If the chosen display goes away mid-stream
+  the Mac shows its main one and says so with `displays`).
   While every frame for a second has changed under 3% of the screen (a
   spinner, streaming text) and the phone has sent no input for as long,
   the Mac sends at most 15 frames a second, at full rate again from the

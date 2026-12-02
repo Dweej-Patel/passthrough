@@ -63,6 +63,12 @@ public enum ScreenVideoWire {
         case soundState(SoundState)
         /// The Mac's sound, next: one packet as `MacSound` makes them (AAC-LC, 48 kHz stereo).
         case soundPacket(Data)
+        /// The Mac's own displays the phone can ask to see (`Hello.display`), and the one the
+        /// stream shows now (`showing`, 0 on a display made for the phone), and the one the
+        /// phone last asked for (`asked`, its last `Hello.display`): `showing` answers that
+        /// request, so the phone can tell an answer to an earlier one. Sent with each new
+        /// capture and when the list changes; not at all by a Mac from before this.
+        case displays([Display], showing: UInt32, asked: UInt32)
 
         // Phone → Mac
         /// What the phone wants to see (`Hello`), first and again whenever that changes.
@@ -138,6 +144,21 @@ public enum ScreenVideoWire {
         case cancelled = 8
     }
 
+    /// One of the Mac's own displays.
+    public struct Display: Equatable, Hashable, Sendable {
+        /// The Mac's number for it while it is connected (never 0): what `Hello.display` asks for.
+        public var id: UInt32
+        public var name: String
+        /// The Mac's main display (the one with its menu bar), shown when none is asked for.
+        public var main: Bool
+
+        public init(id: UInt32, name: String, main: Bool = false) {
+            self.id = id
+            self.name = name
+            self.main = main
+        }
+    }
+
     /// What a phone asks to see.
     public struct Hello: Equatable, Sendable {
         /// `mac`: the Mac's own display, fitted inside `width`×`height` pixels.
@@ -154,9 +175,12 @@ public enum ScreenVideoWire {
         /// 100: one Mac point to two of the phone's pixels. Under: bigger text
         /// (the picture is scaled up a little); over: more room (scaled down).
         public var space: Int
+        /// `mac` only: which of the Mac's displays (`Display.id`, from `displays`); 0, or one
+        /// that isn't there (any more), is its main display.
+        public var display: UInt32
 
         public init(width: Int, height: Int, fit: Fit = .mac, codecs: Codecs = .h264, fps: Int = 60,
-                    quality: Quality = .sharp, space: Int = 100) {
+                    quality: Quality = .sharp, space: Int = 100, display: UInt32 = 0) {
             self.width = width
             self.height = height
             self.fit = fit
@@ -164,6 +188,7 @@ public enum ScreenVideoWire {
             self.fps = fps
             self.quality = quality
             self.space = space
+            self.display = display
         }
     }
 
@@ -224,7 +249,7 @@ public enum ScreenVideoWire {
         case format = 1, frame = 2, copied = 3, curtained = 4, fitted = 5, cursor = 6, cursorShape = 7, viewers = 8, movedAway = 9
         case hello = 16, ack = 17, pointer = 18, scroll = 19, key = 20, text = 21, clipboard = 22, keyframeRequest = 23, copy = 24, curtain = 25
         case useHere = 26, gesture = 27, microphone = 28, voice = 29, function = 30, sound = 31
-        case microphoneState = 10, soundState = 11, soundPacket = 12
+        case microphoneState = 10, soundState = 11, soundPacket = 12, displays = 13
     }
 
     public enum Failure: Error, Equatable { case tooLarge, malformed }
@@ -255,6 +280,7 @@ public enum ScreenVideoWire {
             payload.append(u16: hello.width); payload.append(u16: hello.height); payload.append(hello.fit.rawValue)
             payload.append(hello.codecs.rawValue); payload.append(UInt8(clamping: hello.fps)); payload.append(hello.quality.rawValue)
             payload.append(UInt8(clamping: hello.space))
+            payload.append(u32: hello.display)
         case let .viewers(names):
             kind = .viewers
             let kept = names.prefix(16).map { Data(String($0.prefix(64)).utf8.prefix(255)) }
@@ -263,6 +289,17 @@ public enum ScreenVideoWire {
         case let .movedAway(name):
             kind = .movedAway
             payload.append(Data(String(name.prefix(64)).utf8))
+        case let .displays(displays, showing, asked):
+            kind = .displays
+            let kept = displays.prefix(16)
+            payload.append(u32: showing)
+            payload.append(u32: asked)
+            payload.append(UInt8(kept.count))
+            for display in kept {
+                let name = Data(wholeCharacters(of: String(display.name.prefix(64)), maxBytes: 255).utf8)
+                payload.append(u32: display.id); payload.append(display.main ? 1 : 0)
+                payload.append(UInt8(name.count)); payload.append(name)
+            }
         case .useHere:
             kind = .useHere
         case let .gesture(gesture, phase, value):
@@ -359,6 +396,19 @@ public enum ScreenVideoWire {
         return pieces
     }
 
+    /// `text`'s first characters, whole, in at most `maxBytes` of UTF-8: never part of one.
+    static func wholeCharacters(of text: String, maxBytes: Int) -> String {
+        guard text.utf8.count > maxBytes else { return text }
+        var kept = "", bytes = 0
+        for character in text {
+            let size = character.utf8.count
+            guard bytes + size <= maxBytes else { break }
+            kept.append(character)
+            bytes += size
+        }
+        return kept
+    }
+
     /// The most a payload of message type `type` from `sender` may be.
     static func maxPayload(of type: UInt8, from sender: Sender) -> Int {
         // What the Mac copied is held to what a phone may paste (and a status byte).
@@ -425,7 +475,9 @@ public enum ScreenVideoWire {
             // A fit or quality added later reads as the first; H.264 is always decodable.
             return .hello(Hello(width: Int(p.u16(at: b)), height: Int(p.u16(at: b + 2)), fit: Fit(rawValue: p[b + 4]) ?? .mac,
                                 codecs: Codecs(rawValue: p[b + 5]).union(.h264), fps: min(max(Int(p[b + 6]), 15), 120),
-                                quality: Quality(rawValue: p[b + 7]) ?? .sharp, space: min(max(Int(p[b + 8]), 50), 200)))
+                                quality: Quality(rawValue: p[b + 7]) ?? .sharp, space: min(max(Int(p[b + 8]), 50), 200),
+                                // A phone from before displays could be chosen sends none: the main one.
+                                display: p.count >= 13 ? p.u32(at: b + 9) : 0))
         case .viewers:
             try need(1)
             var names: [String] = [], offset = 1
@@ -439,6 +491,19 @@ public enum ScreenVideoWire {
             return .viewers(names)
         case .movedAway:
             return .movedAway(to: String(decoding: p, as: UTF8.self))
+        case .displays:
+            try need(9)
+            var displays: [Display] = [], offset = 9
+            for _ in 0..<Int(p[b + 8]) {
+                try need(offset + 6)
+                let length = Int(p[b + offset + 5])
+                try need(offset + 6 + length)
+                displays.append(Display(id: p.u32(at: b + offset),
+                                        name: String(decoding: p.subdata(in: (b + offset + 6)..<(b + offset + 6 + length)), as: UTF8.self),
+                                        main: p[b + offset + 4] & 1 != 0))
+                offset += 6 + length
+            }
+            return .displays(displays, showing: p.u32(at: b), asked: p.u32(at: b + 4))
         case .useHere:
             return .useHere
         case .gesture:
