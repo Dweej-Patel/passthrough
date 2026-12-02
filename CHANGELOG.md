@@ -8,6 +8,15 @@ the **Before you rebuild** notes first. The Mac and phone apps update together.
 
 ### Before you rebuild
 
+* **Downloads for the Mac and Windows.** Pushing a `v<version>` tag (or running
+  *Actions ▸ Release*) builds `Passthrough-<version>.dmg` (Developer ID,
+  notarized; `scripts/release-mac.sh`) and `Passthrough-<version>-Setup.exe`
+  (`windows/installer/Passthrough.iss`) onto a draft GitHub release. The Mac
+  download needs a paid team's Developer ID set up first, and never carries a
+  push key; the Windows installer can be signed with an optional certificate.
+  Setup and what each does: [docs/RELEASING.md](docs/RELEASING.md). Building
+  from source is unchanged, except that the Mac app's version now comes from
+  `MARKETING_VERSION` (1.0.0) instead of a fixed 1.0.
 * **Windows: Remote access now runs as a background service, and needs a
   self-contained build.** Build with `scripts/build-windows.ps1` and run
   `Passthrough.exe` from `windows/artifacts/Passthrough`. Turning Remote
