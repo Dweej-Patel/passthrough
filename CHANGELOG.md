@@ -150,7 +150,7 @@ these steps as written and check each one before building.
   Windows pixel was stretched over four and text looked soft next to Windows
   App. **Sharp Text** (toolbar, or the Windows menu) asks instead for the
   display's own pixels and raises Windows' scale to match (200 % on a Retina
-  Mac, the largest step that fits within 4096 pixels a side), so things stay
+  Mac, the largest step that fits within 4096 pixels a side and 8.3 million in all), so things stay
   the same size and are drawn crisply. Off by default: it changes Windows'
   scale for the session, which the window otherwise never does, and some
   older apps on the PC handle that badly. Remembered on this Mac for every PC.
