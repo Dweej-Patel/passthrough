@@ -50,6 +50,7 @@ struct ThisPhoneView: View {
         }
     }
 
+    #if !PT_REMOTE
     private var footer: some View {
         Text("A Mac reaches this \(ThisDevice.name) over the USB cable (or its wireless link), an iPad over its Personal Hotspot. Their connections are opened by this phone's own network stack, not shared through the hotspot.")
             .font(.caption)
@@ -57,6 +58,7 @@ struct ThisPhoneView: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 12)
     }
+    #endif
 }
 
 #if PT_REMOTE
@@ -431,7 +433,7 @@ struct MacsCard: View {
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(client.name).font(.subheadline.weight(.semibold))
-                                Text(live ? (client.isIPad ? "Using this iPhone's internet over its hotspot" : "Connected now") : lastSeen(client))
+                                Text(live ? Self.liveNote(client) : lastSeen(client))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -455,6 +457,13 @@ struct MacsCard: View {
         #if !PT_REMOTE
         .sheet(isPresented: $scanIPad) { IPadScannerSheet() }
         #endif
+    }
+
+    private static func liveNote(_ client: PairedClient) -> String {
+        #if !PT_REMOTE
+        if client.isIPad { return "Using this iPhone's internet over its hotspot" }
+        #endif
+        return "Connected now"
     }
 
     private func lastSeen(_ client: PairedClient) -> String {

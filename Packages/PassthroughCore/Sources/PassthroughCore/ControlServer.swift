@@ -228,7 +228,10 @@ public final class ControlServer: @unchecked Sendable {
                 return [Self.error(failure)]
             }
         case ControlEnvelope.link:
-            // Only a Mac that already proved its pairing may link.
+            // Only a Mac that already proved its pairing may link, and only a
+            // phone that shares its internet has a link to give (Passthrough
+            // Remote keeps no link key; an older Mac that asks gets no answer).
+            guard offers.contains(PassthroughProtocol.Offer.internet) else { return [] }
             guard let mac = peer.mac, let cert = message.certSHA256, cert.count == 64,
                   let key = message.linkKey.flatMap({ Data(base64Encoded: $0) }), key.count == 32 else { return [] }
             // No reply if the key could not be stored: the Mac stays unlinked

@@ -2,7 +2,9 @@
 # Checks a built Passthrough Remote app (the App Store app) for what it must
 # not carry: the packet tunnel extension, the app's internet-sharing code and
 # its words, and the network extension entitlement. Run by CI after building
-# the PassthroughRemote scheme. Usage: scripts/check-remote-app.sh <PassthroughRemote.app>
+# the PassthroughRemote scheme. It is a tripwire for the app's own code, not
+# proof: the shared PassthroughCore library still links code and words Remote
+# never uses (docs/APP_STORE.md lists them). Usage: scripts/check-remote-app.sh <PassthroughRemote.app>
 set -euo pipefail
 APP="${1:?usage: $0 <PassthroughRemote.app>}"
 [ -d "$APP" ] || { echo "No app at $APP" >&2; exit 1; }
@@ -26,18 +28,33 @@ bins=("$APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.
 # Read once into a file: `strings | grep -q` under pipefail reads a match as a
 # failure (grep stops early, strings dies of SIGPIPE).
 found="$(mktemp)"; trap 'rm -f "$found"' EXIT
-for b in "${bins[@]}"; do strings -a "$b" >> "$found"; done
-for needle in TunnelController ExtensionHost HotspotModel IPadScannerSheet PairWithPhoneSheet NETunnelProviderManager \
-              "Internet through this" "Turn on the cable link" "Scan an iPad"; do
-  if grep -qF "$needle" "$found"; then bad "the binary contains \"$needle\""; fi
+for ext in "$APP"/PlugIns/*.appex; do
+  [ -e "$ext" ] && bins+=("$ext/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$ext/Info.plist")")
+done
+for b in "${bins[@]}"; do
+  strings -a "$b" >> "$found"
+  if otool -L "$b" | grep -q NetworkExtension; then bad "$(basename "$b") links NetworkExtension"; fi
+done
+for needle in TunnelController ExtensionHost HotspotModel IPadScannerSheet PairWithPhoneSheet NETunnelProviderManager NEVPNErrorDomain \
+              "Internet through this" "Turn on the cable link" "Scan an iPad" "Online through this" "VPN extension" \
+              "Start the proxy" "never stops sharing" "over its hotspot" "over its Personal Hotspot" "Stop sharing to change"; do
+  if grep -qF "$needle" "$found"; then bad "a binary contains \"$needle\""; fi
 done
 
 # Its own identity, and no Network Extension capability.
 [ "$(/usr/libexec/PlistBuddy -c 'Print :PassthroughID' "$APP/Info.plist")" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" ] \
   || bad "PassthroughID isn't the bundle identifier (it must have its own app groups and keychain items)"
 if /usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$APP/Info.plist" >/dev/null 2>&1; then bad "asks for the camera"; fi
-ent="$(dirname "$0")/../iOS/Remote/App/PassthroughRemote.entitlements"
-if grep -q networkextension "$ent"; then bad "the entitlements ask for Network Extension"; fi
+if /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$APP/Info.plist" >/dev/null 2>&1; then bad "declares background modes"; fi
+if /usr/libexec/PlistBuddy -c 'Print :NSBonjourServices' "$APP/Info.plist" 2>/dev/null | grep -q '_passthrough\._tcp'; then
+  bad "browses for the wireless link (_passthrough._tcp)"
+fi
+# The entitlements as written (CI builds unsigned, so the built app carries none).
+for ent in "$(dirname "$0")"/../iOS/Remote/*/*.entitlements; do
+  if grep -qiE 'networkextension|networking\.vpn|HotspotConfiguration|wifi-info|multipath' "$ent"; then
+    bad "$(basename "$ent") asks for a network capability"
+  fi
+done
 
 [ "$fail" = 0 ] && echo "Passthrough Remote leaves internet sharing out."
 exit "$fail"

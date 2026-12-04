@@ -257,7 +257,6 @@ public enum HostCopy {
     private static let pcTurnOn = "open Passthrough and turn on Use this PC's shell from your phones in Settings \u{25B8} Remote access"
 
     /// How to give this device the shell. `w.kind` nil: nothing paired yet, both kinds' steps in one.
-    /// `isPad`: an iPad serves the cable from the app, so there is nothing to turn on.
     /// `cableLinkOn`: the phone's service is running; `needsVPNPrompt`: iOS will ask to add a VPN configuration.
     /// `servesWhileOpen`: the app reaches computers whenever it's open (an
     /// iPad, or Passthrough Remote, named `appName`), not through a cable link

@@ -151,7 +151,9 @@ these steps as written and check each one before building.
   while open (`PassthroughService.Options.sharesInternet` off: no SOCKS5
   server, no wireless link), has no packet tunnel extension, and leaves out the
   iPad's "Internet through iPhone". Its own bundle ID, app groups, keychain
-  items, link scheme and icon keep it apart from Passthrough on one device.
+  items, link scheme and icon keep its data apart from Passthrough's. A
+  computer keeps one pairing per device, though: use one of the two apps on a
+  given device with a given computer (docs/APP_STORE.md).
   `./passthrough iphone install --remote` installs it; CI builds it and checks
   the binary with `scripts/check-remote-app.sh`. Settings ▸ Acknowledgements
   (both apps) lists the open-source licences. docs/APP_STORE.md has the steps

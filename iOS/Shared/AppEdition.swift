@@ -8,7 +8,11 @@ enum AppEdition {
     #if PT_REMOTE
     static let isRemote = true
     static let appName = "Passthrough Remote"
+    /// Ends the app lock's footnote.
+    static let lockNote = ""
     #else
+    static let lockNote = " Locking the app never stops sharing: your Mac stays online."
+
     static let isRemote = false
     static let appName = "Passthrough"
     #endif

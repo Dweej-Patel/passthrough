@@ -4,7 +4,7 @@ import notify
 /// Bundles the SOCKS5 server and the control channel behind one switch.
 /// Hosted either inside the packet tunnel extension or the foreground app.
 /// Passthrough Remote runs it control-only (`sharesInternet` off): pairing,
-/// the wireless-link-free shell grant and status, with no proxy at all.
+/// the shell grant and status, with no proxy and no wireless link.
 public final class PassthroughService: @unchecked Sendable {
     public struct Options: Sendable {
         public var socksPort: UInt16 = PassthroughProtocol.defaultSOCKSPort

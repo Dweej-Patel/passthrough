@@ -869,6 +869,20 @@ final class ControlServerTests: XCTestCase {
         XCTAssertTrue(ControlEnvelope(t: "welcome").phoneOffers(PassthroughProtocol.Offer.internet), "no list: a full app")
     }
 
+    /// Passthrough Remote keeps no wireless-link key, even from a Mac that proved its pairing.
+    func testAPhoneThatDoesNotShareInternetTakesNoLink() throws {
+        try start(offers: [PassthroughProtocol.Offer.remote])
+        let token = paired()
+        let client = TestClient(port: port)
+        let (welcome, macNonce) = try hello(client)
+        try auth(client, token: token, welcome: welcome, macNonce: macNonce)
+        XCTAssertEqual(try receive(client).t, "status")
+        var link = ControlEnvelope(t: "link"); link.linkKey = WirelessLink.randomBytes(32).base64EncodedString(); link.certSHA256 = String(repeating: "b", count: 64)
+        try send(link, on: client)
+        XCTAssertFalse(try sync(client).map(\.t).contains("linked"))
+        XCTAssertTrue(registry.linkCredentials().isEmpty)
+    }
+
     /// Before the Mac proves the pairing, nothing privileged is acted on; a wrong proof ends the connection.
     func testPrivilegedMessagesNeedTheMacsProof() throws {
         try start()

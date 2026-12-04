@@ -38,7 +38,8 @@ final class SessionCoordinator: ObservableObject {
     /// Store app): attached ones only, so plugging one in again asks again.
     @Published private(set) var remoteAppDeviceIDs: Set<String> = []
     /// The current phone has Passthrough Remote: it's this Mac's remote, and
-    /// never carries its internet.
+    /// never carries its internet. With Remote shell off the Mac only learns
+    /// that when it tries to connect, so the Internet switch stays to try again.
     var deviceIsRemoteApp: Bool { device.map { remoteAppDeviceIDs.contains($0.id) } ?? false }
     /// The user asked to pair `unpairedIPad`: the Mac holds one control channel
     /// at a time, and a phone that routes always gets it, so it's lent to the
@@ -707,9 +708,15 @@ final class SessionCoordinator: ObservableObject {
             phase = .error("An iPad can't share its internet with this Mac. Plug in your iPhone (or Android phone) instead.")
             return
         }
-        guard canRoute(device) else {
-            phase = .error(Self.remoteAppNote(phoneStatus?.deviceName ?? device.kindName))
-            return
+        if !canRoute(device) {
+            // With the control channel open its welcome is current. Without one
+            // (Remote shell is off, so the channel closed after that welcome) the
+            // phone may have the full app open by now: ask it again.
+            guard control == nil else {
+                phase = .error(Self.remoteAppNote(phoneStatus?.deviceName ?? device.kindName))
+                return
+            }
+            remoteAppDeviceIDs.remove(device.id)
         }
         // "Register again" is replacing the helper: connect once it is done.
         guard !helperRetryInFlight else {
@@ -807,6 +814,7 @@ final class SessionCoordinator: ObservableObject {
         }
         guard wantsConnection || tunnelUsesControl else { return true }
         wantsConnection = false
+        connectAfterHelperRetry = false
         retryTask?.cancel()
         retrying = false
         let cgen = controlGeneration
@@ -820,7 +828,11 @@ final class SessionCoordinator: ObservableObject {
         switch event {
         case .welcomed(let paired, let sharesInternet):
             shellControlBackoff.succeeded()
-            if sharesInternet { remoteAppDeviceIDs.remove(device.id) } else if !remoteAppFound(device) { return }
+            if !sharesInternet {
+                if !remoteAppFound(device) { return }
+            } else if remoteAppDeviceIDs.contains(device.id) {
+                remoteAppDeviceIDs.remove(device.id)
+            }
             // The phone's name and status come only once the channel is
             // authenticated (`status`, right after the proofs or the pairing).
             phoneStatus = nil

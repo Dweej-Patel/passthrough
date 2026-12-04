@@ -19,7 +19,7 @@ Verbs
                       A PC's screen is in every build with the Remote Desktop engine.
                       --remote: Passthrough Remote instead, the App Store app (no
                       internet sharing). It has its own pairings and keys.
-  update [--pull] [--device …] [--force] [--no-engine]
+  update [--pull] [--device …] [--force] [--no-engine] [--remote]
                       --pull runs git pull --ff-only first; then as install.
   remove --device ID|NAME [--yes] [--remote]
                       Deletes the app from the device, with its saved keys and pairings.
@@ -230,7 +230,7 @@ do_install() {
   if [ "$DRY_RUN" = 1 ]; then done_ok "Dry run finished; nothing was changed."; return; fi
   if [ "$REMOTE" = 1 ]; then
     done_ok "Installed Passthrough Remote on $name. Keep it open, plug in, and pair from the Mac."
-    info "Passthrough Remote and Passthrough both answer the cable while open: close the other one before pairing."
+    warn "If Passthrough is on this device too: pairing Remote with a computer replaces that device's Passthrough pairing there (one pairing per device). See docs/APP_STORE.md."
   else
     done_ok "Installed on $name. The first time, tap the power button; iOS asks once to add the VPN configuration."
   fi
@@ -249,7 +249,7 @@ do_remove() {
   dev="$(pick_device)"
   udid="$(printf '%s' "$dev" | cut -f1)"; name="$(printf '%s' "$dev" | cut -f2)"
   check_phone_route
-  warn "This deletes $APP_NAME from $name with everything it saved there: its shell keys, its pairings with your computers, the iPad's link to its iPhone and its VPN configuration. Pairing again needs the cable."
+  warn "This deletes $APP_NAME from $name with everything it saved there: its shell keys, its pairings with your computers$([ "$REMOTE" = 1 ] || echo ", the iPad's link to its iPhone and its VPN configuration"). Pairing again needs the cable."
   confirm "Delete $APP_NAME from $name?" || die "Nothing removed."
   run xcrun devicectl device uninstall app --device "$udid" "$(bundle_id)"
   if [ "$DRY_RUN" = 1 ]; then done_ok "Dry run finished; nothing was changed."; return; fi

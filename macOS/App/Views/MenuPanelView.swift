@@ -210,7 +210,9 @@ struct Switches: View {
         PTSurface(padding: 4) {
             VStack(spacing: 0) {
                 // Passthrough Remote doesn't share its internet: no switch for it.
-                if !session.deviceIsRemoteApp {
+                // With Remote shell off the Mac holds no channel to the phone and
+                // can't tell when the full app takes over, so the switch stays.
+                if !(session.deviceIsRemoteApp && session.remoteShellEnabled) {
                     internet
                     Divider().padding(.leading, 50)
                 }

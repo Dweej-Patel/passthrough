@@ -5,10 +5,19 @@ Passthrough with `PT_REMOTE` (target `PassthroughRemote`). It is a remote for
 your Mac or PC (shells, the screen, Keep awake, the VPN, lock) and leaves out
 internet sharing entirely: no packet tunnel extension, no proxy host, no iPad
 "Internet through iPhone". CI builds it and runs `scripts/check-remote-app.sh`,
-which fails if any of that, or the Network Extension entitlement, gets in. The
-shared PassthroughCore library still links its SOCKS5 server class; Remote never
-starts it (`PassthroughService.Options.sharesInternet` is off), and its welcome
-tells computers it doesn't share internet (`offers`, protocol/README.md).
+which fails if any of that, or the Network Extension entitlement, gets in. Its
+welcome tells computers it doesn't share internet (`offers`,
+protocol/README.md), and it refuses a computer's wireless-link key.
+
+**Still linked, never used.** Remote links the same PassthroughCore library as
+Passthrough, so its binary still contains code and words it can't reach: the
+SOCKS5 server, the wireless link (`WirelessDialer`, `WirelessLink`), iPad
+enrolment (`IPadEnrollment`, `UpstreamPhone`), and `HostCopy`'s setup wording
+for the full app (it mentions sharing, the cable link and a VPN configuration).
+Remote never starts any of it (`PassthroughService.Options.sharesInternet` is
+off). `AppModel` also keeps the unused sharing settings. The check script is a
+tripwire for the app's own sources, not proof that none of this is present;
+taking it out for real means splitting the package.
 
 The full Passthrough app is unchanged and stays a source build. The Mac app
 stays the notarized download from GitHub Releases.
@@ -18,9 +27,17 @@ stays the notarized download from GitHub Releases.
     ./passthrough iphone install --remote --device <name or UDID>
 
 It has its own bundle ID (`$(PASSTHROUGH_ID).remote`), app groups, keychain
-items and link scheme (`passthrough-remote://`), so it can sit beside
-Passthrough on one device. Both answer the cable while open, though: close one
-before pairing the other. Pair each one with a computer separately.
+items and link scheme (`passthrough-remote://`), so installing it leaves
+Passthrough's data alone.
+
+**One app per device, per computer.** A computer keeps one pairing for each
+iPhone or iPad, not one for each app on it. Pairing Remote with a computer
+replaces that device's Passthrough pairing there: Passthrough then fails to
+prove its pairing ("could not prove it is paired") until you forget the device
+on the computer and pair again, which un-pairs Remote. Both apps also answer the
+cable on the same port, and Passthrough's VPN extension keeps answering with
+the app closed, so with both installed a computer may reach either. Use one of
+the two on a given device, or pair them with different computers.
 
 ## What only the account holder can do
 
@@ -34,14 +51,22 @@ before pairing the other. Pair each one with a computer separately.
 3. **Privacy policy URL:** publish docs/PRIVACY.md (GitHub Pages, or the file's
    GitHub URL) and enter it.
 4. **App Privacy:** "Data not collected".
-5. **Export compliance:** the app uses encryption beyond Apple's (iroh's QUIC
-   and TLS) for its own connections. That is standard encryption used for
-   authentication and to protect the user's own data, which qualifies for the
-   mass-market exemption; answer the questions accordingly and keep
-   `ITSAppUsesNonExemptEncryption` as Apple then advises.
-6. **Archive with the Remote Desktop engine built** (`scripts/build-freerdp.sh`),
+5. **Export compliance:** the app ships encryption of its own (rustls through
+   iroh; OpenSSL through FreeRDP) for its connections. The project sets
+   `ITSAppUsesNonExemptEncryption` to false, as Passthrough does, on the view
+   that this is standard encryption that qualifies for the exemption. With that
+   key set, App Store Connect doesn't ask: confirm that answer is right for you
+   (it is the account holder's declaration) before the first upload, and change
+   the key in project.yml if it isn't.
+6. **Notifications:** decide whether Remote ships them. Only a Mac holding an
+   APNs key of the team that signed Remote can send to it, and the Mac download
+   carries no key, so people who get both apps from the store and the download
+   can turn notices on and never receive one. Either give them a sender, or
+   take the push entitlement, the notification extension and the Settings
+   switch out of Remote before submitting.
+7. **Archive with the Remote Desktop engine built** (`scripts/build-freerdp.sh`),
    or Remote ships without a PC's screen.
-7. **TestFlight** internal first, then external for a Beta App Review read,
+8. **TestFlight** internal first, then external for a Beta App Review read,
    then submit.
 
 ## Review notes (paste into App Review Information)
@@ -59,7 +84,9 @@ before pairing the other. Pair each one with a computer separately.
 > Nothing goes through a server of ours; there are no accounts.
 >
 > The app does not provide VPN, proxy or tethering services: it carries only
-> its own connections to the user's paired computers.
+> its own connections to the user's paired computers. Its "VPN" switch is a
+> remote control for a VPN the user already set up on their Mac; nothing on the
+> iPhone changes.
 >
 > A demo video showing pairing, a shell, the screen and Keep awake is attached.
 > (The reviewer can't pair without a computer running Passthrough.)
@@ -73,6 +100,7 @@ before pairing the other. Pair each one with a computer separately.
 - Hand-check a PC's screen in its failure states (locked PC, someone signing in
   at the PC, Stop from the tray, Screen turned off mid-view, wrong password, a
   dropped connection, cellular, iPad).
-- Settings ▸ Acknowledgements lists the open-source licences (FreeRDP, OpenSSL
-  and the rest); keep THIRD_PARTY_NOTICES.md current and regenerate
-  iOS/App/Resources/Acknowledgements.txt from it.
+- Settings ▸ Acknowledgements (iOS/App/Resources/Acknowledgements.txt) lists
+  what ships in the iPhone and iPad apps, with the MIT and Apache-2.0 texts.
+  Keep it in step with THIRD_PARTY_NOTICES.md. Still to add: the individual
+  notices of the Rust crates inside iroh's library.

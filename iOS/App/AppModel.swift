@@ -12,7 +12,9 @@ final class AppModel: ObservableObject {
     enum Hosting: String, CaseIterable, Identifiable {
         case background, foreground
         var id: String { rawValue }
+        #if !PT_REMOTE
         var title: String { self == .background ? "Background (VPN extension)" : "Foreground only" }
+        #endif
     }
 
     enum ServiceState: Equatable {
@@ -372,9 +374,11 @@ final class AppModel: ObservableObject {
 
     private func friendly(_ error: Error) -> String {
         let text = error.localizedDescription
+        #if !PT_REMOTE
         if text.localizedCaseInsensitiveContains("permission") || text.contains("NEVPNErrorDomain") {
             return "iOS did not allow the VPN configuration. Approve it in Settings, or switch to foreground hosting."
         }
+        #endif
         return text
     }
 }

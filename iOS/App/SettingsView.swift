@@ -92,7 +92,7 @@ struct SettingsView: View {
                 Section("Diagnostics") {
                     DisclosureGroup("Log", isExpanded: $showLog) {
                         if model.logEntries.isEmpty {
-                            Text(AppEdition.isRemote ? "Nothing logged yet." : "Nothing logged yet. Start the proxy and connect a Mac; the extension's messages appear here.")
+                            Text(Self.emptyLog)
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else {
                             LogList(entries: model.logEntries, showDebug: showDebugLog).frame(height: 260)
@@ -203,6 +203,14 @@ private struct RemoteShellSettings: View {
     }
 }
 
+private extension SettingsView {
+    #if PT_REMOTE
+    static let emptyLog = "Nothing logged yet."
+    #else
+    static let emptyLog = "Nothing logged yet. Start the proxy and connect a Mac; the extension's messages appear here."
+    #endif
+}
+
 /// Notices from Macs when a shell needs you or finishes (`PushRegistrar`).
 private struct NotificationSettings: View {
     @ObservedObject var shell: ShellModel
@@ -269,7 +277,7 @@ private struct AppLockSettings: View {
         } footer: {
             Text(method == .none
                  ? "Set a passcode in the Settings app to lock \(AppEdition.appName) and to use Remote shell."
-                 : "\(AppEdition.appName) opens locked, and locks again after a minute in the background. Tap Unlock to use \(method.title)." + (AppEdition.isRemote ? "" : " Locking the app never stops sharing: your Mac stays online."))
+                 : "\(AppEdition.appName) opens locked, and locks again after a minute in the background. Tap Unlock to use \(method.title)." + AppEdition.lockNote)
         }
     }
 }
