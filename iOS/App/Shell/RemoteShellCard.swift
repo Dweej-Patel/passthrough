@@ -294,11 +294,13 @@ struct ShellSetupSteps: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        let steps = HostCopy.setupSteps(words, paired: paired, isPad: ThisDevice.isPad, cableLinkOn: model.state.isActive, needsVPNPrompt: false)
+        let steps = HostCopy.setupSteps(words, paired: paired, servesWhileOpen: AppModel.servesWhileOpen, appName: AppEdition.appName,
+                                        cableLinkOn: model.state.isActive, needsVPNPrompt: false)
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(steps.enumerated()), id: \.offset) { index, item in
                 VStack(alignment: .leading, spacing: 8) {
                     step(index + 1, done: item.done, title: item.title, detail: item.detail)
+                    #if !PT_REMOTE
                     if item.action == .turnOnCableLink {
                         Button { model.start() } label: { Label("Turn on the cable link", systemImage: "cable.connector") }
                             .font(.subheadline.weight(.semibold))
@@ -308,6 +310,7 @@ struct ShellSetupSteps: View {
                             .frame(minHeight: 44)
                             .padding(.leading, 38)
                     }
+                    #endif
                     if let note = item.note {
                         Text(note).font(.footnote).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

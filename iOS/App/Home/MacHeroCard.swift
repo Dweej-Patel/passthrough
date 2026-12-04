@@ -24,7 +24,7 @@ struct MacHeroCard: View {
                             .contentTransition(.opacity)
                         if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary).contentTransition(.opacity) }
                         if isMac, online, shell.reach == .ready {
-                            Label("Online through this \(ThisDevice.name)", systemImage: "cable.connector")
+                            Label(Self.onCable, systemImage: "cable.connector")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(PTColor.tintText)
                         }
@@ -51,7 +51,7 @@ struct MacHeroCard: View {
         case .ready: return awake ? "Staying awake" : "Reachable"
         case .connecting: return shell.isRedialing ? "Reconnecting…" : "Connecting…"
         case .unreachable: return "Can't reach it"
-        case .noAccess: return online ? "Online through this \(ThisDevice.name)" : "Paired"
+        case .noAccess: return online ? Self.onCable : "Paired"
         // Not "needs you": that's a shell waiting on a question.
         case .locked: return "Unlock to continue"
         case .needsPasscode: return "Needs a passcode"
@@ -89,7 +89,9 @@ struct MacHeroCard: View {
             BatteryLine(state: state, battery: battery, awake: awake)
         }
         if !paired {
-            Text("A Mac is then online through this \(ThisDevice.name) whenever they're connected, and you can reach either one's shell from anywhere.")
+            Text(AppEdition.isRemote
+                 ? "Pair once over the USB cable, with Passthrough open on the Mac or PC. After that you reach its shells, screen and switches from anywhere."
+                 : "A Mac is then online through this \(ThisDevice.name) whenever they're connected, and you can reach either one's shell from anywhere.")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button { showPairing = true } label: { Label("Pair a Mac or PC", systemImage: "laptopcomputer.and.iphone") }
@@ -333,4 +335,13 @@ private struct LidShape: Shape {
             p.closeSubpath()
         }
     }
+}
+
+private extension MacHeroCard {
+    /// The Mac is on this device's cable. Passthrough Remote never carries its internet.
+    #if PT_REMOTE
+    static let onCable = "On the cable"
+    #else
+    static let onCable = "Online through this \(ThisDevice.name)"
+    #endif
 }

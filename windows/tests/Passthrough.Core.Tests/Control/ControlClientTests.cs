@@ -356,9 +356,22 @@ public class ControlClientTests
     }
 
     [Fact]
-    public async Task NewerPhone_IncompatiblePcIsOlder()
+    public async Task NewerPhone_ThatWelcomes_IsLetInAndItsOffersKept()
     {
-        await using var phone = new FakePhone { ProtocolVersion = 3, RejectsOtherVersions = false, Token = PhoneToken };
+        // A newer phone talks this PC's version, or refuses it by its own minimum.
+        await using var phone = new FakePhone { ProtocolVersion = 3, RejectsOtherVersions = false, Token = PhoneToken, Offers = ["remote"] };
+        await using var client = Client(phone, PhoneToken);
+
+        await client.StartAsync(CancellationToken.None);
+
+        Assert.Equal(new ControlEvent.Welcomed(true), await NextAsync(client));
+        Assert.Equal(new[] { "remote" }, client.PhoneOffers);
+    }
+
+    [Fact]
+    public async Task NewerPhone_ThatRefuses_IncompatiblePcIsOlder()
+    {
+        await using var phone = new FakePhone { ProtocolVersion = 3, Token = PhoneToken };
         await using var client = Client(phone, PhoneToken);
 
         await client.StartAsync(CancellationToken.None);

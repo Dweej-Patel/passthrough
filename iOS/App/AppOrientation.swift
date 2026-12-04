@@ -17,6 +17,7 @@ final class AppOrientation: NSObject, UIApplicationDelegate {
         Self.allowed
     }
 
+    #if !PT_REMOTE
     // Notices from Macs (`PushRegistrar`): set up before launch ends, so a tap that launched the app is handled.
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         MainActor.assumeIsolated { PushRegistrar.shared.start() }
@@ -30,6 +31,7 @@ final class AppOrientation: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         MainActor.assumeIsolated { PushRegistrar.shared.registrationFailed(error) }
     }
+    #endif
 
     /// Re-asks the windows, and turns the phone back to portrait when that's all that's left.
     @MainActor private static func apply() {

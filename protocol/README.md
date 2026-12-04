@@ -32,10 +32,11 @@ absent (never `null`). Unknown fields are ignored. Protocol version 2.
 | `t` | From | Fields | Meaning |
 |-----|------|--------|---------|
 | `hello` | Mac | `protocolVersion`, `clientID`, `name`, `nonce`, `via`? | First message. `nonce` is 32 random bytes, base64, fresh per connection; no token. `via` is `usb` or `wireless`: how this connection reaches the phone (a phone may have a wireless link up while the Mac uses the cable). |
-| `welcome` | phone | `protocolVersion`, `paired`, `nonce`, `proof`? | Reply to `hello`, with the phone's own fresh `nonce`. `paired: true` comes with `proof` (below); `paired: false` means pair first. Nothing else: the peer is a stranger until it proves itself, so the phone's name and status wait for `status` (phones before this sent `socksPort` and device facts here too; the Mac ignores them). |
+| `welcome` | phone | `protocolVersion`, `paired`, `nonce`, `proof`?, `offers`? | Reply to `hello`, with the phone's own fresh `nonce`. `paired: true` comes with `proof` (below); `paired: false` means pair first. `offers` lists what the phone offers: `internet` (the Mac may route through its SOCKS5 port) and `remote` (shells, the screen, the Mac's switches). Passthrough Remote, the App Store app, leaves out `internet`, and the Mac then never routes through it. A phone that sends no `offers` (older phones, Android) offers everything. Nothing else: the peer is a stranger until it proves itself, so the phone's name and status wait for `status` (phones before this sent `socksPort` and device facts here too; the Mac ignores them). |
 | `auth` | Mac | `proof` | The Mac's proof, sent first after a `welcome` whose proof it verified. The connection is authenticated once the phone has verified it, and the phone answers with a `status` at once. |
 | `pair` | Mac | `clientID`, `name`, `code` | The six digits shown on the phone. After `hello`; `clientID` must match it. |
 | `paired` | phone | `token`, `socksPort`, `deviceName` | Pairing worked (the connection is now authenticated); followed by a `status`. |
+| `error` | Mac | `reason` | `pairing_replaced`: the phone's welcome proved a pairing that isn't the one this computer holds for the device (another app on it paired since). Sent just before the computer closes the connection, so the app can tell its user; a phone that doesn't know it ignores it, and older computers just close. The computer can't prove it, so the phone treats it as a note for its user and nothing else, takes it once and is done with the connection. |
 | `error` | phone | `reason`, `protocolVersion`? | `bad_code`, `expired`, `locked` (too many wrong codes on this connection, which the phone then closes), `code_withdrawn` (too many wrong codes against this code: pairing needs a new one), `not_authenticated` or `unsupported_version` (which carries the phone's `protocolVersion`, absent from version 1 phones). Earlier phones sent `locked` for a 30 s lockout; a Mac that doesn't know a reason reads it as `bad_code`. |
 | `ping` / `pong` | Mac / phone | none | Heartbeat every 5 s; the Mac gives up after 20 s of silence. |
 | `status` | phone | device facts, `activeConnections`, `rxBytes`, `txBytes`, `timestamp` | To authenticated Macs only: right after `auth` or `paired`, then once a second. The Mac ignores it before. |
@@ -102,9 +103,13 @@ threat model (code already running as the user); closing it would take an
 encrypted channel bound to the pairing, with keys derived from K and both
 nonces.
 
-Versions must match: a phone answers any other `protocolVersion` with `error`
-`unsupported_version` (carrying its own version) and closes; the Mac refuses a
-`welcome` with another version, and tells the user which side to update.
+Each side has its own version and the oldest peer version it still talks to
+(`oldestProtocolVersion` in fixtures.json). A phone answers a `protocolVersion`
+below its oldest with `error` `unsupported_version` (carrying its own version)
+and closes; the Mac refuses a `welcome` below its oldest. Either way the Mac
+tells the user which side to update. A newer peer is let in: the newer side
+talks the older one's way, or refuses it by its own oldest. Phones and computers
+from before this required the versions to match exactly.
 
 The phone closes a connection that is not authenticated within 10 s, except
 while a pairing code is showing and the connection has said `hello` (then it

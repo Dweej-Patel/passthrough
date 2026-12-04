@@ -29,7 +29,9 @@ public final class ControlClient: @unchecked Sendable {
         /// `paired`: the phone proved it holds this Mac's pairing, and the
         /// Mac has proved it back. False: pair first. The phone's name and
         /// status follow as `status` once the channel is authenticated.
-        case welcomed(paired: Bool)
+        /// `sharesInternet`: the phone offers its internet (false from
+        /// Passthrough Remote, which has no SOCKS5 server).
+        case welcomed(paired: Bool, sharesInternet: Bool)
         case paired(token: String)
         case pairingFailed(PairingFailure)
         case status(DeviceStatus, rx: Int64, tx: Int64, active: Int)
@@ -54,7 +56,7 @@ public final class ControlClient: @unchecked Sendable {
         public var errorDescription: String? {
             switch self {
             case .proofFailed(let kind):
-                return "The \(kind) on the cable could not prove it is paired with this Mac. If it is yours, use Forget Pairing in Settings and pair again."
+                return "The \(kind) on the cable could not prove it is paired with this Mac. That happens when another Passthrough app on it (Passthrough or Passthrough Remote) paired with this Mac since. If it is yours, use Forget Pairing in Settings and pair again; the app says how on its side."
             case .incompatible(let kind, let phoneIsOlder):
                 return phoneIsOlder ? "Passthrough on the \(kind) is out of date. Update it on the \(kind), then connect again."
                                     : "Passthrough on this Mac is out of date. Update it on this Mac, then connect again."
@@ -192,6 +194,7 @@ public final class ControlClient: @unchecked Sendable {
     }
 
     private func handle(_ m: ControlEnvelope) {
+        guard !closed else { return }
         lastPong = Date()
         switch m.t {
         case ControlEnvelope.welcome:
@@ -237,9 +240,11 @@ public final class ControlClient: @unchecked Sendable {
     }
 
     private func welcome(_ m: ControlEnvelope) {
+        // A newer phone is let in: it talks this Mac's version, or refuses it
+        // with `unsupported_version` by its own minimum.
         let version = m.protocolVersion ?? 0
-        guard version == PassthroughProtocol.version else {
-            finish(ControlError.incompatible(kind: device.kindName, phoneIsOlder: version < PassthroughProtocol.version))
+        guard version >= PassthroughProtocol.oldestVersion else {
+            finish(ControlError.incompatible(kind: device.kindName, phoneIsOlder: true))
             return
         }
         // Nothing else in a welcome counts: the phone's status comes only after
@@ -262,22 +267,31 @@ public final class ControlClient: @unchecked Sendable {
                 ptLog(.warning, "control: the \(device.kindName) is not the one this Mac's earlier iPhone pairing belongs to")
             } else {
                 ptLog(.warning, "control: the \(device.kindName) said it was paired but could not prove it; closing the connection")
-                finish(ControlError.proofFailed(kind: device.kindName))
+                // Tell the app why before hanging up (it shows how to pair again).
+                var why = ControlEnvelope(t: ControlEnvelope.error)
+                why.reason = ControlEnvelope.pairingReplaced
+                send(why)
+                finish(ControlError.proofFailed(kind: device.kindName), lingering: true)
                 return
             }
         }
-        handler(.welcomed(paired: paired))
+        handler(.welcomed(paired: paired, sharesInternet: m.phoneOffers(PassthroughProtocol.Offer.internet)))
         if !paired, let code = pendingCode {
             pendingCode = nil
             sendPair(code)
         }
     }
 
-    private func finish(_ error: Error?, silent: Bool = false) {
+    /// `lingering`: the last message sent is given a moment to leave before the stream closes.
+    private func finish(_ error: Error?, silent: Bool = false, lingering: Bool = false) {
         guard !closed else { return }
         closed = true
         heartbeat?.cancel()
-        channel?.cancel()
+        if lingering, let channel {
+            queue.asyncAfter(deadline: .now() + 0.5) { channel.cancel() }
+        } else {
+            channel?.cancel()
+        }
         channel = nil
         if !silent { handler(.disconnected(error)) }
     }

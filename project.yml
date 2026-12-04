@@ -210,6 +210,121 @@ targets:
         PRODUCT_NAME: PassthroughNotifications
         TARGETED_DEVICE_FAMILY: "1,2"
 
+  # ───────────────────── iOS: Passthrough Remote ─────────────────────
+  # The App Store app: a remote for your Mac or PC (shells, screen, switches),
+  # without internet sharing. Built from the same sources with PT_REMOTE, and
+  # the internet-sharing code isn't in it at all: no packet tunnel extension,
+  # no PhoneTransport or HevSocks5Tunnel, and the files below left out. Its
+  # PassthroughID ($(PASSTHROUGH_ID).remote) gives it its own app groups,
+  # keychain items and defaults, so it never shares pairings with Passthrough.
+  PassthroughRemote:
+    type: application
+    platform: iOS
+    sources:
+      - path: iOS/App
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+          # The packet tunnel, and the iPad's "Internet through iPhone".
+          - "TunnelController.swift"
+          - "IPadScannerSheet.swift"
+          - "Home/HotspotModel.swift"
+          - "Home/HotspotCard.swift"
+          - "Home/PairWithPhoneSheet.swift"
+          # No notifications in Remote: store users have no Mac that could send them.
+          - "Shell/PushRegistrar.swift"
+      - path: iOS/Shared
+      # Remote's own icon and privacy manifest.
+      - path: iOS/Remote/App
+        excludes: ["Info.plist", "*.entitlements"]
+    dependencies:
+      - package: PassthroughCore
+        product: PassthroughCore
+      - package: PassthroughCore
+        product: PassthroughUI
+      - package: PassthroughCore
+        product: IrohTransport
+      - package: PassthroughCore
+        product: ScreenClient
+      - package: PassthroughCore
+        product: RemoteDesktop
+      - package: SwiftTerm
+        product: SwiftTerm
+      - target: PassthroughRemoteWidgets
+    info:
+      path: iOS/Remote/App/Info.plist
+      properties:
+        PassthroughID: $(PASSTHROUGH_ID).remote
+        PassthroughURLScheme: passthrough-remote
+        # The App Store name is "Passthrough Remote"; the Home Screen has room for less.
+        CFBundleDisplayName: PT Remote
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIUserInterfaceStyle: Automatic
+        CADisableMinimumFrameDurationOnPhone: true
+        # Uses iroh's QUIC and TLS: answered properly for App Store Connect (docs/APP_STORE.md).
+        ITSAppUsesNonExemptEncryption: false
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSLocalNetworkUsageDescription: Passthrough Remote reaches your Mac's or PC's shell directly when they're on the same network.
+        NSFaceIDUsageDescription: Passthrough Remote uses Face ID to keep your computers' shells and settings private.
+        NSMicrophoneUsageDescription: Passthrough Remote sends your voice to your Mac while you turn the microphone on in its screen view, so the Mac can use this device as its microphone.
+        # The shell on the same network only: no wireless link (it carries internet).
+        NSBonjourServices: [_passthrough-sh._tcp]
+        NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PASSTHROUGH_ID).remote
+            CFBundleURLSchemes: [passthrough-remote]
+    entitlements:
+      path: iOS/Remote/App/PassthroughRemote.entitlements
+      properties:
+        # No networkextension: Remote has no tunnel. No push: it has no notifications.
+        com.apple.security.application-groups: [group.$(PASSTHROUGH_ID).remote, group.$(PASSTHROUGH_ID).remote.widget]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PASSTHROUGH_ID).remote
+        PRODUCT_NAME: PassthroughRemote
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIconRemote
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PT_REMOTE
+
+  PassthroughRemoteWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: iOS/Widgets
+        excludes: ["Info.plist", "*.entitlements"]
+      - path: iOS/Shared
+      # Its privacy manifest.
+      - path: iOS/Remote/Widgets
+        excludes: ["Info.plist", "*.entitlements"]
+    dependencies:
+      - package: PassthroughCore
+        product: PassthroughCore
+      - package: PassthroughCore
+        product: PassthroughUI
+    info:
+      path: iOS/Remote/Widgets/Info.plist
+      properties:
+        PassthroughID: $(PASSTHROUGH_ID).remote
+        PassthroughURLScheme: passthrough-remote
+        CFBundleDisplayName: PT Remote
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: iOS/Remote/Widgets/PassthroughRemoteWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.$(PASSTHROUGH_ID).remote.widget]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PASSTHROUGH_ID).remote.widgets
+        PRODUCT_NAME: PassthroughRemoteWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PT_REMOTE
+
   # ───────────────────────── macOS ─────────────────────────
   PassthroughMac:
     type: application
@@ -513,6 +628,11 @@ schemes:
   Passthrough:
     build:
       targets: { Passthrough: all }
+    run:
+      config: Debug
+  PassthroughRemote:
+    build:
+      targets: { PassthroughRemote: all }
     run:
       config: Debug
   PassthroughMac:

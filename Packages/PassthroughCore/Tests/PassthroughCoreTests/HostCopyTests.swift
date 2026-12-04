@@ -40,7 +40,7 @@ final class HostCopyTests: XCTestCase {
         XCTAssertEqual(HostCopy.error(.tooManyScreens, mac),
                        "Your Mac is already showing its screen as often as it allows (\(RemoteShell.maxScreenViewsPerPhone) views per phone, \(RemoteShell.maxScreenViews) in all). Close one to open another.")
         XCTAssertNil(HostCopy.error(.notAuthorized, mac))
-        let steps = HostCopy.setupSteps(mac, paired: true, isPad: false, cableLinkOn: true, needsVPNPrompt: false)
+        let steps = HostCopy.setupSteps(mac, paired: true, servesWhileOpen: false, cableLinkOn: true, needsVPNPrompt: false)
         XCTAssertEqual(steps.map(\.title), ["Pair this iPhone with your Mac", "Turn on Remote shell on your Mac", "Connect over USB once"])
         XCTAssertEqual(steps[0].detail, "Done.")
         // The Mac's switch shows no label of its own: the step names where it is.
@@ -85,22 +85,22 @@ final class HostCopyTests: XCTestCase {
     }
 
     func testPCSetupSteps() {
-        let off = HostCopy.setupSteps(pc, paired: true, isPad: false, cableLinkOn: false, needsVPNPrompt: true)
+        let off = HostCopy.setupSteps(pc, paired: true, servesWhileOpen: false, cableLinkOn: false, needsVPNPrompt: true)
         XCTAssertEqual(off.map(\.title), ["Pair this iPhone with your PC", "Turn on Remote access on your PC", "Plug this iPhone in once"])
         // The PC's switch, by the sentence beside it, on the page it's on.
         XCTAssertEqual(off[1].detail,
                        "On the PC, open Passthrough and turn on Use this PC's shell from your phones in Settings \u{25B8} Remote access. Windows asks for an administrator once.")
         XCTAssertEqual(off[2].action, .turnOnCableLink)
         XCTAssertEqual(off[2].note, "iOS asks to add a VPN configuration. That is how the cable link works; no traffic is sent through it for a PC.")
-        XCTAssertNil(HostCopy.setupSteps(pc, paired: true, isPad: false, cableLinkOn: false, needsVPNPrompt: false)[2].note)
-        let on = HostCopy.setupSteps(pc, paired: true, isPad: false, cableLinkOn: true, needsVPNPrompt: true)
+        XCTAssertNil(HostCopy.setupSteps(pc, paired: true, servesWhileOpen: false, cableLinkOn: false, needsVPNPrompt: false)[2].note)
+        let on = HostCopy.setupSteps(pc, paired: true, servesWhileOpen: false, cableLinkOn: true, needsVPNPrompt: true)
         XCTAssertNil(on[2].action)
         XCTAssertEqual(on[2].detail, "Plug this iPhone into the PC with Passthrough open here. The PC then appears with its shells.")
-        let pad = HostCopy.setupSteps(HostWords(kind: .windows, name: "Office-PC", device: "iPad"), paired: true, isPad: true,
+        let pad = HostCopy.setupSteps(HostWords(kind: .windows, name: "Office-PC", device: "iPad"), paired: true, servesWhileOpen: true,
                                       cableLinkOn: false, needsVPNPrompt: true)
         XCTAssertEqual(pad[2].detail, "With Passthrough open, plug this iPad into the PC.")
         XCTAssertNil(pad[2].action)
-        let none = HostCopy.setupSteps(.generic(device: "iPhone"), paired: false, isPad: false, cableLinkOn: false, needsVPNPrompt: false)
+        let none = HostCopy.setupSteps(.generic(device: "iPhone"), paired: false, servesWhileOpen: false, cableLinkOn: false, needsVPNPrompt: false)
         XCTAssertEqual(none[0].title, "Pair this iPhone with your Mac or PC")
         XCTAssertFalse(none[0].done)
         XCTAssertEqual(none[1].detail,

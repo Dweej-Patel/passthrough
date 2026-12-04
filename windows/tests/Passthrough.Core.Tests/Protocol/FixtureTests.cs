@@ -13,6 +13,7 @@ public class FixtureTests
     public void Constants_MatchFixtures()
     {
         Assert.Equal(ProtocolConstants.Version, Fx.GetProperty("protocolVersion").GetInt32());
+        Assert.Equal(ProtocolConstants.OldestVersion, Fx.GetProperty("oldestProtocolVersion").GetInt32());
         Assert.Equal(ProtocolConstants.SocksPort, Fx.GetProperty("ports").GetProperty("socks").GetInt32());
         Assert.Equal(ProtocolConstants.ControlPort, Fx.GetProperty("ports").GetProperty("control").GetInt32());
         Assert.Equal(Fx.GetProperty("pairingCodeLifetimeSeconds").GetDouble(), ProtocolConstants.PairingCodeLifetime.TotalSeconds);

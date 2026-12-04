@@ -5,12 +5,16 @@ import PassthroughCore
 
 /// Everything the iOS screens observe. Starts the proxy on a `ProxyHost`
 /// (the VPN extension, or this process), and owns pairing and usage.
+/// Passthrough Remote runs only the control channel, in this process,
+/// whenever the app is open (as an iPad does): it never shares internet.
 @MainActor
 final class AppModel: ObservableObject {
     enum Hosting: String, CaseIterable, Identifiable {
         case background, foreground
         var id: String { rawValue }
+        #if !PT_REMOTE
         var title: String { self == .background ? "Background (VPN extension)" : "Foreground only" }
+        #endif
     }
 
     enum ServiceState: Equatable {
@@ -23,8 +27,13 @@ final class AppModel: ObservableObject {
     let registry = PairingRegistry(defaults: AppModel.groupDefaults, secrets: KeychainSecrets(accessGroup: PassthroughProtocol.appGroup))
     let log = PassthroughLog.shared
     let shell = ShellModel()
+    #if !PT_REMOTE
     /// iPad only: "Internet through iPhone".
     let hotspot: HotspotModel? = ThisDevice.isPad ? HotspotModel() : nil
+    #endif
+    /// The app serves computers whenever it's open, with no switch: an iPad,
+    /// and Passthrough Remote. Only the full app on an iPhone shares internet.
+    static var servesWhileOpen: Bool { ThisDevice.isPad || AppEdition.isRemote }
     /// Set by the app scene; the shell reads its evaluated context after unlock.
     weak var lock: AppLock?
 
@@ -39,6 +48,18 @@ final class AppModel: ObservableObject {
         let all = registry.clients
         pairedClients = all.filter { !$0.isIPad }
         pairedIPads = all.filter(\.isIPad)
+        refreshPairingTrouble()
+    }
+
+    /// Paired computers that no longer take this app's pairing (`PairingTrouble`):
+    /// the screens say so, and how to pair again.
+    @Published private(set) var pairingTrouble: Set<String> = []
+    private let trouble = PairingTrouble(defaults: AppModel.groupDefaults)
+
+    /// The service notes it, perhaps from the extension: read on each tick.
+    private func refreshPairingTrouble() {
+        let now = trouble.clientIDs
+        if now != pairingTrouble { pairingTrouble = now }
     }
 
     /// The Macs paired with this device.
@@ -75,10 +96,18 @@ final class AppModel: ObservableObject {
         set { hostingRaw = newValue.rawValue }
     }
 
+    #if !PT_REMOTE
     private let extensionHost = ExtensionHost()
+    #endif
     private lazy var inProcessHost = InProcessHost(defaults: Self.groupDefaults, registry: registry)
     /// The host serving now. The extension can be running from an earlier launch.
-    private var activeHost: any ProxyHost { inProcessIsActive ? inProcessHost : extensionHost }
+    private var activeHost: any ProxyHost {
+        #if PT_REMOTE
+        inProcessHost
+        #else
+        inProcessIsActive ? inProcessHost : extensionHost
+        #endif
+    }
     private var inProcessIsActive = false
     /// Start again once the current run has stopped (a setting that needs a restart changed).
     private var restartWhenStopped = false
@@ -111,10 +140,12 @@ final class AppModel: ObservableObject {
         registry.onChange = { [weak self] in Task { @MainActor in self?.reloadClients() } }
         facts.onChange = { [weak self] in self?.refreshDeviceFacts() }
         refreshDeviceFacts()
+        #if !PT_REMOTE
         extensionHost.onStateChange = { [weak self] state in
             guard let self, !self.inProcessIsActive else { return }
             self.hostStateChanged(state)
         }
+        #endif
         inProcessHost.onStateChange = { [weak self] state in self?.hostStateChanged(state) }
         Task { await bootstrap() }
         ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect().sink { [weak self] _ in
@@ -135,7 +166,9 @@ final class AppModel: ObservableObject {
     // MARK: Lifecycle
 
     private func bootstrap() async {
+        #if !PT_REMOTE
         await hotspot?.load()
+        #endif
         reloadClients()
         refreshShell()
         refreshDeviceFacts()
@@ -146,11 +179,13 @@ final class AppModel: ObservableObject {
         // On an iPad the extension is "Internet through iPhone" (`HotspotModel`).
         // What a Mac reaches over the cable (pairing, the shell key) is served
         // by the app whenever it's open: an iPad never carries a Mac's internet.
-        if ThisDevice.isPad {
+        // Passthrough Remote likewise, on an iPhone too: it never carries internet.
+        if Self.servesWhileOpen {
             extensionAvailable = false
             if !state.isActive { start() }
             return
         }
+        #if !PT_REMOTE
         guard hosting == .background else { return }
         do {
             try await extensionHost.load()
@@ -158,6 +193,7 @@ final class AppModel: ObservableObject {
             log.log(.warning, "Tunnel configuration unavailable: \(error.localizedDescription)")
             extensionAvailable = false
         }
+        #endif
     }
 
     func toggle() {
@@ -177,6 +213,7 @@ final class AppModel: ObservableObject {
         options.allowUDP = allowUDP
         options.wireless = wireless
         options.peerToPeer = peerToPeer
+        options.sharesInternet = !AppEdition.isRemote
         let host = activeHost
         Task {
             do {
@@ -240,6 +277,7 @@ final class AppModel: ObservableObject {
 
     private func tick() async {
         refreshDeviceFacts()
+        refreshPairingTrouble()
         logTick += 1
         if logTick % 2 == 0 { refreshLog() }
         if let pairingCode, pairingCode.expiry <= Date() { self.pairingCode = nil }
@@ -290,6 +328,7 @@ final class AppModel: ObservableObject {
     /// then hands them to it over this phone's hotspot (`IPadEnrollment`). It's
     /// paired only once the iPad has taken them; until then an earlier pairing
     /// of the same iPad keeps working.
+    #if !PT_REMOTE
     func addIPad(_ invitation: IPadEnrollment.Invitation) async -> Result<Void, IPadEnrollment.EnrollmentError> {
         guard let new = registry.prepareClient(id: invitation.clientID, name: invitation.name, kind: .ipad,
                                                certificateSHA256: invitation.certSHA256, linkKey: WirelessLink.randomBytes(32)) else {
@@ -311,14 +350,17 @@ final class AppModel: ObservableObject {
         }
         return result
     }
+    #endif
 
     func revoke(_ client: PairedClient) {
+        trouble.clear(client.id)
         registry.revoke(clientID: client.id)
         shell.forget(macID: client.id)
         reloadClients()
     }
 
     func revokeAll() {
+        trouble.clearAll()
         registry.revokeAll()
         shell.forgetAll()
         reloadClients()
@@ -347,9 +389,11 @@ final class AppModel: ObservableObject {
 
     private func friendly(_ error: Error) -> String {
         let text = error.localizedDescription
+        #if !PT_REMOTE
         if text.localizedCaseInsensitiveContains("permission") || text.contains("NEVPNErrorDomain") {
             return "iOS did not allow the VPN configuration. Approve it in Settings, or switch to foreground hosting."
         }
+        #endif
         return text
     }
 }

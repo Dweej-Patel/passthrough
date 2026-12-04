@@ -53,6 +53,8 @@ public sealed class ControlClient(
     /// <summary>When the phone last answered (welcome, pong, status, paired, error); silence is counted from it.</summary>
     private long _lastHeard;
     private bool _welcomed;
+    /// <summary>What the phone's welcome said it offers; null from phones that don't say (they offer everything).</summary>
+    public IReadOnlyList<string>? PhoneOffers { get; private set; }
     /// <summary>The handshake is over (proved, or welcomed unpaired): pings may go out.</summary>
     private bool _settled;
     /// <summary>The phone proved the pairing (or paired here).</summary>
@@ -361,12 +363,14 @@ public sealed class ControlClient(
 
     private void Welcome(ControlEnvelope m)
     {
+        // A newer phone is let in: it talks this PC's version, or refuses it with unsupported_version.
         var version = m.ProtocolVersion ?? 0;
-        if (version != ProtocolConstants.Version)
+        if (version < ProtocolConstants.OldestVersion)
         {
-            Finish(new ControlException(ControlErrorKind.Incompatible, deviceKind, phoneIsOlder: version < ProtocolConstants.Version));
+            Finish(new ControlException(ControlErrorKind.Incompatible, deviceKind, phoneIsOlder: true));
             return;
         }
+        PhoneOffers = m.Offers;
         // Nothing else in a welcome counts: the phone's status comes only after the proofs.
         // A phone that remembers a pairing this PC has no token for counts as unpaired; pairing again replaces it.
         var paired = false;

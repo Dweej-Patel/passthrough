@@ -5,8 +5,10 @@ import kotlinx.serialization.json.Json
 
 /** Constants shared with the Mac client. Must match PassthroughCore/Protocol.swift. */
 object PassthroughProtocol {
-    /** Bump when the wire protocol changes incompatibly. 2: the pairing is proved with HMACs ([ControlAuth]), never by sending the token. */
+    /** Bump when the wire protocol changes. 2: the pairing is proved with HMACs ([ControlAuth]), never by sending the token. */
     const val VERSION = 2
+    /** The oldest computer version this phone still talks to; a newer one is let in (it talks this phone's version, or refuses it). */
+    const val OLDEST_VERSION = 2
     /** SOCKS5 port the phone listens on (loopback only, reached over adb). */
     const val DEFAULT_SOCKS_PORT = 7890
     /** Control channel port (pairing, heartbeat, device status). */
@@ -77,6 +79,8 @@ data class ControlEnvelope(
     var grantID: String? = null,
     /** hello, shellGrant: what the host is (`mac`, `windows`); absent from older Macs. Kept only from a proved pairing. */
     var hostKind: String? = null,
+    /** welcome: what the phone offers (`internet`, `remote`). Android sends none, which means everything. */
+    var offers: List<String>? = null,
 ) {
     fun encodeLine(): ByteArray = (json.encodeToString(serializer(), this) + "\n").toByteArray(Charsets.UTF_8)
 

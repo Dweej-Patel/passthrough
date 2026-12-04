@@ -153,6 +153,44 @@ these steps as written and check each one before building.
   stay for when sync isn't running. **Sync Clipboard** in the toolbar turns
   it off. Only the Mac changed: the PC already synced with computers viewing
   it, and needs Passthrough running in the Windows account that shared it.
+
+* **Passthrough Remote, the App Store app.** A new iPhone and iPad target
+  (`PassthroughRemote`, built with `PT_REMOTE`): shells, the screen and the
+  Mac's switches, without internet sharing. It runs the control channel only
+  while open (`PassthroughService.Options.sharesInternet` off: no SOCKS5
+  server, no wireless link), has no packet tunnel extension, and leaves out the
+  iPad's "Internet through iPhone". Its own bundle ID, app groups, keychain
+  items, link scheme and icon keep its data apart from Passthrough's. A
+  computer keeps one pairing per device, though: use one of the two apps on a
+  given device with a given computer (docs/APP_STORE.md).
+  It has no notifications (store users have no Mac that could send them).
+  `./passthrough iphone install --remote` installs it; CI builds it and checks
+  the binary with `scripts/check-remote-app.sh`. Settings ▸ Acknowledgements
+  (both apps) lists the open-source licences. docs/APP_STORE.md has the steps
+  left for the account holder and the review notes; docs/PRIVACY.md is its
+  privacy policy.
+
+* **A pairing a computer no longer accepts says so on the phone.** A Mac
+  that holds a different pairing for an iPhone or iPad than the one the app
+  proves (as when Passthrough and Passthrough Remote on one device pair with
+  the same Mac) now tells the app before hanging up (`error`
+  `pairing_replaced`), and the app shows why under that computer, with a
+  Forget button and how to pair again. A dropped or failed connection never
+  shows it. The Mac's "could not prove it is paired" message names the same
+  cause. Pairing itself is unchanged; Windows doesn't send the reason yet.
+
+* **Phones say what they offer, and versions only need to be new enough.** A
+  phone's `welcome` now lists `offers` (`internet`, `remote`). The Mac never
+  routes through a phone that leaves out `internet` (Passthrough Remote, the
+  planned App Store app): it stops a connect as soon as the phone says so, doesn't
+  link it for the wireless link, hides the Internet switch while Remote shell
+  is on, and names it as a remote in the panel. A phone that sends no list (every phone
+  until now, and Android) offers everything, as before. Each side also has an
+  oldest version it still talks to, instead of needing an exact match, so a
+  newer phone or computer is let in and the newer side decides
+  (protocol/README.md). The full app keeps updating in step with the Mac;
+  Remote won't once it's public. Nothing changes for the apps you have today.
+
 * **iPhone and iPad: a PC's screen, in normal builds.** It's no longer behind
   the developer switch (`-PTWindowsScreen`, `./passthrough iphone install
   --pc-screen`): a Release build with the Remote Desktop engine shows it, as

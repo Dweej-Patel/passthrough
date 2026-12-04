@@ -63,6 +63,9 @@ public sealed class FakePhone : IAsyncDisposable
     /// <summary>Answer a <c>hello</c> of another version with <c>error unsupported_version</c> (true) or a <c>welcome</c> anyway (false).</summary>
     public bool RejectsOtherVersions { get; init; } = true;
 
+    /// <summary>The welcome's <c>offers</c>; null sends none, as older phones and Android do.</summary>
+    public List<string>? Offers { get; init; }
+
     /// <summary>Send <c>paired: true</c> with a proof that is not the phone proof.</summary>
     public bool BadProof { get; init; }
 
@@ -198,6 +201,7 @@ public sealed class FakePhone : IAsyncDisposable
             ProtocolVersion = ProtocolVersion,
             PairedFlag = key is not null,
             Nonce = Convert.ToBase64String(phoneNonce),
+            Offers = Offers,
         };
         if (key is not null)
         {
