@@ -546,6 +546,13 @@ these steps as written and check each one before building.
 
 * **A Mac's screen on a PC: the app closed as soon as the picture started.** The viewer listed the PC's monitors in a way Windows' projection can't enumerate, which threw on the window's thread and ended the whole app with nothing in the log. The monitors are now read by index, and anything thrown while the picture is being shown is logged and closes only that window, with a sentence.
 
+### Fixed (Windows: reaching a computer whose address changed, or from another network)
+
+* **A Mac whose address changed could not be reached from a PC, at home or away.** The window said "Couldn't reach … Check that it's awake and Remote Shell is on there" while the Mac was awake and listening. Two things were wrong:
+  * On the same network, the PC dialled only the addresses saved when the Mac was shared with it. A Mac that got another address from its router was never looked for. The PC now also looks the computer up by the name it advertises on the network, beside the other attempts, and dials the address it has now. Only the computer with the saved certificate is let in, as before.
+  * From anywhere else, the path through the relay never worked for a computer saved with addresses: they were handed to iroh, which refuses a dial that names an address without a port, so the attempt ended at once. They are now left out, as on the iPhone. And, as the iPhone and Android do, the PC tries n0's other public relays beside the one the computer last named (1.5 s later; the first that answers carries on), so a Mac that moved to another region is found. A custom relay is still the only one tried.
+* A connection that failed on every path with a network error was logged as "no connection (clean)", as if the computer had hung up. The log now says the kind of error and its number, the reason when the computer refuses the screen, and when a computer was found at an address it wasn't saved with or on another relay (never the address or the relay).
+
 ### Fixed (Windows: a PC's screen through a relay)
 
 * A PC's screen seen through a relay could fall many seconds behind (23 s

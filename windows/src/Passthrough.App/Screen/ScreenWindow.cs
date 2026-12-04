@@ -12,10 +12,12 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Passthrough.App.Platform;
 using Passthrough.Core.Client;
 using Passthrough.Core.Screen;
+using Passthrough.Core.Shell;
 using Passthrough.Core.Trust;
 using Passthrough.Media;
 using Passthrough.Windows.ClipSync;
 using Passthrough.Windows.Iroh;
+using Passthrough.Windows.Net;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
@@ -441,18 +443,31 @@ internal sealed class ScreenWindow : Window, IScreenView
                     OnUi(() => StartStream(generation, screen, codecs));
                     break;
                 case ShellClientEvent.Failed failed:
+                    LogFile.Write($"screen: refused ({failed.Reason.ToWire()})");
                     OnUi(() => { if (generation == _generation) Fail(ScreenFrame.Refusal(failed.Reason, _name)); });
                     shell!.Disconnect();
                     break;
                 case ShellClientEvent.Disconnected d when !screenGiven:
-                    LogFile.Write($"screen: no connection ({d.Error?.GetType().Name ?? "clean"})");
+                    LogFile.Write($"screen: no connection ({Why(d.Error)})");
                     OnUi(() => { if (generation == _generation && _phase is Phase.Connecting or Phase.Reconnecting) Lost(); });
                     break;
             }
-        }, identity: _identity);
+        }, identity: _identity, finder: ShellFinder.Instance, log: LogFile.Write);
         _shell = shell;
         shell.Connect();
     }
+
+    /// <summary>
+    /// What ended a connection, for the log: the kind of error and its number (iroh's or the socket's), never its text
+    /// (an iroh error can name addresses and the relay).
+    /// </summary>
+    private static string Why(Exception? error) => error switch
+    {
+        null => "clean",
+        IrohException iroh => $"IrohException {iroh.Code}",
+        System.Net.Sockets.SocketException socket => $"SocketException {socket.SocketErrorCode}",
+        _ => error.GetType().Name,
+    };
 
     private static ScreenCodecs SafeCodecs()
     {
@@ -611,7 +626,7 @@ internal sealed class ScreenWindow : Window, IScreenView
                     });
                     break;
             }
-        }, identity: _identity);
+        }, identity: _identity, finder: ShellFinder.Instance);
         _clipShell = shell;
         shell.Connect();
     }

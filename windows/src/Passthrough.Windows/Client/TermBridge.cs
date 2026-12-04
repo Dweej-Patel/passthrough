@@ -74,7 +74,7 @@ public static class TermBridge
                     done.TrySetResult(2);
                     break;
             }
-        }, identity: identity);
+        }, identity: identity, finder: Net.ShellFinder.Instance, log: log);
         client.Connect();
         // Queued now, sent first once the connection is up; keys before the session exists are dropped by the client.
         client.Open(cols, rows, shell);

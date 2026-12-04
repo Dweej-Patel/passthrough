@@ -40,6 +40,15 @@ public interface IShellIrohDialer
     ShellPath PathOf(IShellStream stream);
 }
 
+/// <summary>
+/// Where a computer's shell is on the local network right now, by the name it advertises (DNS-SD): what a saved
+/// address can't say once the computer's address has changed. Empty when it isn't found.
+/// </summary>
+public interface IShellFinder
+{
+    Task<IReadOnlyList<ShellEndpoint>> FindAsync(string hostName, CancellationToken cancel);
+}
+
 public abstract record ShellClientEvent
 {
     public sealed record Ready(ShellPath Path) : ShellClientEvent;
@@ -85,7 +94,8 @@ public sealed class ShellRefusedException(ShellError reason) : IOException($"Ref
 
 /// <summary>
 /// One connection to another computer's shell (a port of ShellClient.swift, for the PC as viewer): it dials every
-/// candidate (found addresses first, then the granted ones 0.25 s apart, iroh 0.75 s after the first), the first to
+/// candidate (found addresses first, then the granted ones 0.25 s apart, iroh 0.75 s after the first, and the
+/// addresses its finder comes back with as they arrive), the first to
 /// prove itself wins and every other attempt is dropped; then the shell protocol on that path, with a ping after 5 s of
 /// silence and giving up at 15 s. It doesn't reconnect: <see cref="ShellClientEvent.Disconnected"/> is final for a
 /// <see cref="Connect"/>; redialling is the caller's. Events are delivered in order on one task.
@@ -96,6 +106,12 @@ public sealed class ShellClient : IAsyncDisposable
     public static readonly TimeSpan IrohAttemptTimeout = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan Stagger = TimeSpan.FromMilliseconds(250);
     public static readonly TimeSpan IrohDelay = TimeSpan.FromMilliseconds(750);
+    /// <summary>The head start the relay the host last named has over n0's other public relays.</summary>
+    public static readonly TimeSpan IrohOtherRelaysDelay = TimeSpan.FromMilliseconds(1500);
+    /// <summary>How long the finder may look for the host on the local network.</summary>
+    public static readonly TimeSpan FindTimeout = TimeSpan.FromSeconds(3);
+    /// <summary>At most this many found addresses are dialled.</summary>
+    public const int MaxFound = 4;
     public static readonly TimeSpan PingAfter = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan Silence = TimeSpan.FromSeconds(15);
 
@@ -104,6 +120,8 @@ public sealed class ShellClient : IAsyncDisposable
     private readonly IShellIrohDialer? _iroh;
     private readonly ShellConnectMode _mode;
     private readonly Trust.IComputerIdentity? _identity;
+    private readonly IShellFinder? _finder;
+    private readonly Action<string>? _log;
     private readonly TimeProvider _time;
     private readonly Channel<ShellClientEvent> _events = Channel.CreateUnbounded<ShellClientEvent>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Channel<byte[]> _outgoing = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
@@ -120,10 +138,13 @@ public sealed class ShellClient : IAsyncDisposable
     private volatile bool _handedOver;
 
     public ShellClient(ShellCredential credential, IPinnedTlsDialer? tls, IShellIrohDialer? iroh, Action<ShellClientEvent> onEvent,
-        ShellConnectMode mode = ShellConnectMode.Automatic, TimeProvider? time = null, Trust.IComputerIdentity? identity = null)
+        ShellConnectMode mode = ShellConnectMode.Automatic, TimeProvider? time = null, Trust.IComputerIdentity? identity = null,
+        IShellFinder? finder = null, Action<string>? log = null)
     {
         _credential = credential;
         _identity = identity;
+        _finder = finder;
+        _log = log;
         _tls = tls;
         _iroh = iroh;
         _mode = mode;
@@ -220,7 +241,10 @@ public sealed class ShellClient : IAsyncDisposable
         }
         catch (OperationCanceledException) when (_silent) { error = new StoppedAnsweringException(); }
         catch (OperationCanceledException) { }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or Protocol.ProtocolException or InvalidOperationException) { error = e; }
+        // Every kind an attempt can end with (RaceAsync hands on the last): one left out here would end the connection
+        // looking like a clean close, and fault this task besides.
+        catch (Exception e) when (e is IOException or ObjectDisposedException or Protocol.ProtocolException or InvalidOperationException
+            or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException) { error = e; }
         finally
         {
             IShellStream? winner;
@@ -250,13 +274,15 @@ public sealed class ShellClient : IAsyncDisposable
     private async Task<(IShellStream Stream, ShellLineReader Reader, ShellPath Path)> RaceAsync(IReadOnlyList<ShellEndpoint> discovered)
     {
         var schedule = Schedule(_credential, discovered, _mode);
-        if (schedule.Count == 0) throw new IOException("Nowhere to dial this computer.");
+        // A host without a listener (the no-listener pin) has nothing to find on the local network.
+        var finds = _finder is not null && _tls is not null && _credential.CertSha256 != new string('0', 64);
+        if (schedule.Count == 0 && !finds) throw new IOException("Nowhere to dial this computer.");
         using var race = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         var won = new TaskCompletionSource<(IShellStream, ShellLineReader, ShellPath)>(TaskCreationOptions.RunContinuationsAsynchronously);
         var failures = 0;
         Exception? lastError = null;
         var startedAt = _time.GetTimestamp();
-        var attempts = schedule.Select(async item =>
+        async Task AttemptAsync((ShellEndpoint? Tcp, bool Iroh, TimeSpan Delay) item)
         {
             var wait = item.Delay - _time.GetElapsedTime(startedAt);
             if (wait > TimeSpan.Zero) await Task.Delay(wait, _time, race.Token).ConfigureAwait(false);
@@ -268,7 +294,7 @@ public sealed class ShellClient : IAsyncDisposable
                 if (item.Iroh)
                 {
                     if (_iroh is null) throw new IOException("No iroh dialer.");
-                    stream = await _iroh.ConnectAsync(_credential.IrohId!, _credential.IrohRelay, _credential.RelayToken, _credential.Addresses, limit.Token).ConfigureAwait(false);
+                    stream = await DialIrohAsync(_iroh, limit.Token).ConfigureAwait(false);
                 }
                 else
                 {
@@ -294,9 +320,78 @@ public sealed class ShellClient : IAsyncDisposable
             {
                 if (stream is not null) await stream.DisposeAsync().ConfigureAwait(false);
             }
-        }).ToList();
+        }
+        // The host's address now, when the saved ones are out of date (it got another from its router): looked up
+        // beside the other attempts, and dialled as soon as it is known. The pin still decides who is let in.
+        async Task FindAsync()
+        {
+            IReadOnlyList<ShellEndpoint> found;
+            try
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(race.Token);
+                limit.CancelAfter(FindTimeout);
+                found = await _finder!.FindAsync(_credential.HostName, limit.Token).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is OperationCanceledException or IOException or InvalidOperationException or System.Net.Sockets.SocketException
+                or System.ComponentModel.Win32Exception or DllNotFoundException or EntryPointNotFoundException) { return; }
+            var known = schedule.Where(item => item.Tcp is not null).Select(item => item.Tcp!.Value).ToHashSet();
+            var fresh = found.Where(known.Add).Take(MaxFound).ToList();
+            if (fresh.Count == 0) return;
+            _log?.Invoke($"shell: found the computer on this network at {(fresh.Count == 1 ? "an address" : $"{fresh.Count} addresses")} it wasn't saved with");
+            var now = _time.GetElapsedTime(startedAt);
+            await Task.WhenAll(fresh.Select((end, i) => AttemptAsync((end, false, now + Stagger * i)))).ConfigureAwait(false);
+        }
+        var attempts = schedule.Select(AttemptAsync).ToList();
+        if (finds) attempts.Add(FindAsync());
         _ = Task.WhenAll(attempts).ContinueWith(_ => won.TrySetException(lastError ?? new IOException("Couldn't reach this computer.")), TaskScheduler.Default);
         return await won.Task.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// One iroh stream to the host: the relay it last named gets a head start, n0's other public relays are tried
+    /// beside it, and the first to open a stream carries on at once (a host online another way can sit on another
+    /// region). The rest are cancelled, not waited for; one that also got through is closed. When none does, the
+    /// named relay's error is the one reported: it says most.
+    /// </summary>
+    private async Task<IShellStream> DialIrohAsync(IShellIrohDialer iroh, CancellationToken cancel)
+    {
+        var c = _credential;
+        var relays = IrohInfo.RelayCandidates(c.IrohRelay, custom: c.RelayToken is not null);
+        var hints = IrohInfo.SocketHints(c.Addresses);
+        var others = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        var done = new TaskCompletionSource<IShellStream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var errors = new Exception?[relays.Count];
+        var failed = 0;
+        var dials = relays.Select(async (relay, index) =>
+        {
+            try
+            {
+                if (index > 0) await Task.Delay(IrohOtherRelaysDelay, _time, others.Token).ConfigureAwait(false);
+                var stream = await iroh.ConnectAsync(c.IrohId!, relay, c.RelayToken, hints, others.Token).ConfigureAwait(false);
+                if (!done.TrySetResult(stream)) await stream.DisposeAsync().ConfigureAwait(false);
+                else if (index > 0) _log?.Invoke("shell: found the computer on another relay than it last named");
+            }
+            catch (Exception e)
+            {
+                lock (errors)
+                {
+                    errors[index] = e;
+                    if (++failed < relays.Count) return;
+                }
+                // Cancelled dials say nothing: the first that failed by itself, the named relay's before the others'.
+                done.TrySetException(errors.FirstOrDefault(x => x is not OperationCanceledException) ?? e);
+            }
+        }).ToList();
+        try
+        {
+            using var stop = cancel.Register(() => done.TrySetCanceled(cancel));
+            return await done.Task.ConfigureAwait(false);
+        }
+        finally
+        {
+            others.Cancel();
+            _ = Task.WhenAll(dials).ContinueWith(_ => others.Dispose(), TaskScheduler.Default);
+        }
     }
 
     /// <summary>hello (iroh only: on TLS the host speaks first), the challenge, the proof, and <c>ready</c>.</summary>
