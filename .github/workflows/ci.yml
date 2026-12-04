@@ -74,7 +74,7 @@ jobs:
           pick() { if needs "${@:2}"; then echo "$1=true"; else echo "$1=false"; fi; }
           {
             pick core    'Packages/*' 'protocol/*' 'windows/*' 'global.json' 'Vendor/*'
-            pick apple   'Packages/*' 'iOS/*' 'macOS/*' 'Config/*' 'project.yml' 'Vendor/*'
+            pick apple   'Packages/*' 'iOS/*' 'macOS/*' 'Config/*' 'project.yml' 'Vendor/*' 'scripts/check-remote-app.sh'
             pick windows 'windows/*' 'protocol/*' 'global.json' 'scripts/*windows*'
             pick android 'android/*' 'protocol/*'
           } | tee -a "$GITHUB_OUTPUT"
