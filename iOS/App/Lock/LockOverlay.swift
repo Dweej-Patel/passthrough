@@ -133,10 +133,10 @@ private struct LockScreen: View {
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
                 .accessibilityHidden(true)
             VStack(spacing: 10) {
-                Text("Passthrough").font(PTTheme.display(32))
+                Text(AppEdition.appName).font(PTTheme.display(32))
                 PTPill("Locked", icon: "lock.fill", tint: .secondary)
             }
-            Text("Your Mac stays online while Passthrough is locked.")
+            Text(AppEdition.lockedLine)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

@@ -9,7 +9,8 @@ public enum HostCopy {
 
     public static func needsPasscode(_ w: HostWords) -> String { "Set a device passcode to use Remote shell." }
 
-    public static func locked(_ w: HostWords) -> String { "Unlock Passthrough to use Remote shell." }
+    /// `app`: the app's own name (Passthrough Remote says its own).
+    public static func locked(_ w: HostWords, app: String = "Passthrough") -> String { "Unlock \(app) to use Remote shell." }
 
     public static func keyUnavailable(_ w: HostWords) -> String {
         "Couldn't read the Remote shell key. Plug into \(w.the) again to renew access."

@@ -43,7 +43,7 @@ for b in "${bins[@]}"; do
 done
 for needle in TunnelController ExtensionHost HotspotModel IPadScannerSheet PairWithPhoneSheet NETunnelProviderManager NEVPNErrorDomain PushRegistrar registerForRemoteNotifications \
               "Internet through this" "Turn on the cable link" "Scan an iPad" "Online through this" "VPN extension" \
-              "Start the proxy" "never stops sharing" "over its hotspot" "over its Personal Hotspot" "Stop sharing to change"; do
+              "Start the proxy" "stays online while" "never stops sharing" "over its hotspot" "over its Personal Hotspot" "Stop sharing to change"; do
   if grep -qF "$needle" "$found"; then bad "a binary contains \"$needle\""; fi
 done
 

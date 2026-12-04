@@ -691,7 +691,7 @@ struct MacHomeView: View {
             if shell.accessRefused, !isMac { return nil }
             return .init(HostCopy.reachBlockNoAccess(shell.words))
         case .locked, .needsPasscode, .keyUnavailable:
-            return .init(shell.reachMessage ?? "Unlock Passthrough to change these.", warning: true)
+            return .init(shell.reachMessage ?? "Unlock \(AppEdition.appName) to change these.", warning: true)
         }
     }
 

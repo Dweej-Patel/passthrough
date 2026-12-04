@@ -58,6 +58,14 @@ public final class ControlServer: @unchecked Sendable {
     private let trouble: PairingTrouble?
     fileprivate let queue = DispatchQueue(label: "\(PassthroughProtocol.identifier).control")
     private var listeners: [NWListener] = []
+    /// A listener lost the port (or never got it): said once, and again when it's back.
+    private var portLost = false
+    /// Not listening for now (`setListening`): the port is left to another app.
+    private var paused = false
+    /// Counts starts, stops and pauses, so a retry scheduled before one is dropped.
+    private var listening = 0
+    /// How long before a listener that lost the port is tried again. Shorter in tests.
+    private let listenerRetry: TimeInterval
     private var peers: [ObjectIdentifier: Peer] = [:]
     public private(set) var isRunning = false
     public var onClientsChanged: (@Sendable ([ConnectedMac]) -> Void)?
@@ -73,6 +81,7 @@ public final class ControlServer: @unchecked Sendable {
                 registry: PairingRegistry,
                 counter: ByteCounter,
                 unauthenticatedTimeout: TimeInterval = PassthroughProtocol.unauthenticatedTimeout,
+                listenerRetry: TimeInterval = 2,
                 cableSilenceLimit: TimeInterval = PassthroughProtocol.cableSilenceLimit,
                 statusProvider: @escaping @Sendable () -> DeviceStatus) {
         self.port = port
@@ -82,15 +91,18 @@ public final class ControlServer: @unchecked Sendable {
         self.registry = registry
         self.counter = counter
         self.unauthenticatedTimeout = unauthenticatedTimeout
+        self.listenerRetry = listenerRetry
         self.cableSilenceLimit = cableSilenceLimit
         self.statusProvider = statusProvider
     }
+
+    private static let hosts = [NWEndpoint.Host.ipv4(.loopback), .ipv6(.loopback)]
 
     public func start() throws {
         try queue.sync {
             guard !isRunning else { return }
             var lastError: Error?
-            for host in [NWEndpoint.Host.ipv4(.loopback), .ipv6(.loopback)] {
+            for host in Self.hosts {
                 do { listeners.append(try makeListener(host: host)) } catch { lastError = error }
             }
             if listeners.isEmpty, let lastError { throw lastError }
@@ -105,9 +117,34 @@ public final class ControlServer: @unchecked Sendable {
             isRunning = false
             listeners.forEach { $0.cancel() }
             listeners = []
+            portLost = false
+            paused = false
+            listening += 1
             peers.values.forEach { $0.cancel() }
             peers.removeAll()
             onClientsChanged?([])
+        }
+    }
+
+    /// Whether new connections are taken. Off while an app that serves only
+    /// when open is in the background: iOS keeps a suspended app's port, and
+    /// Passthrough and Passthrough Remote use the same one, so the app in front
+    /// could not take it. Computers already connected stay connected.
+    public func setListening(_ on: Bool) {
+        queue.sync {
+            guard isRunning, paused == on else { return }
+            paused = !on
+            listening += 1
+            if on {
+                for host in Self.hosts {
+                    do { listeners.append(try makeListener(host: host)) } catch { relisten(host: host) }
+                }
+            } else {
+                let old = listeners
+                listeners = []
+                old.forEach { $0.cancel() }
+                portLost = false
+            }
         }
     }
 
@@ -141,8 +178,43 @@ public final class ControlServer: @unchecked Sendable {
             self.peers[ObjectIdentifier(peer)] = peer
             peer.start(on: self.queue)
         }
+        // The port can be lost without a word: another app on the device has it
+        // (Passthrough and Passthrough Remote use the same one, and on an iPad
+        // both serve from the app), or iOS took the socket while this app was
+        // suspended. Such a listener is replaced until the port is this app's.
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            guard let self, let listener, self.isRunning, self.listeners.contains(where: { $0 === listener }) else { return }
+            switch state {
+            case .failed(let error): self.lost(listener, host: host, error: error)
+            case .ready:
+                if self.portLost {
+                    self.portLost = false
+                    ptLog(.info, "Control channel has port \(self.port) again")
+                }
+            default: break
+            }
+        }
         listener.start(queue: queue)
         return listener
+    }
+
+    /// On `queue`. Drops a listener that failed and tries the same address again shortly.
+    private func lost(_ listener: NWListener, host: NWEndpoint.Host, error: NWError) {
+        listeners.removeAll { $0 === listener }
+        listener.cancel()
+        if !portLost {
+            portLost = true
+            ptLog(.warning, "Control channel can't listen on port \(port) (\(error)): if another Passthrough app is open on this device, close it. Trying again until it's free")
+        }
+        relisten(host: host)
+    }
+
+    private func relisten(host: NWEndpoint.Host) {
+        let round = listening
+        queue.asyncAfter(deadline: .now() + listenerRetry) { [weak self] in
+            guard let self, self.isRunning, !self.paused, self.listening == round else { return }
+            do { self.listeners.append(try self.makeListener(host: host)) } catch { self.relisten(host: host) }
+        }
     }
 
     fileprivate func remove(_ peer: Peer) {

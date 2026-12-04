@@ -64,6 +64,9 @@ final class InProcessHost: ProxyHost {
     private let defaults: UserDefaults
     private let registry: PairingRegistry
     private var service: PassthroughService?
+    /// Whether the control port is wanted now (`setListening`): kept here, so a
+    /// service started while the app is in the background starts without it.
+    private var listening = true
 
     init(defaults: UserDefaults, registry: PairingRegistry) {
         self.defaults = defaults
@@ -73,6 +76,7 @@ final class InProcessHost: ProxyHost {
     func start(_ options: PassthroughService.Options) async throws {
         let service = PassthroughService.sharing(defaults, registry: registry, options: options, hosting: "foreground")
         try service.start()
+        if !listening { service.setControlListening(false) }
         self.service = service
         // A phone serving in the foreground stays awake so the Mac keeps its
         // internet. An iPad's app (and Passthrough Remote) serves only pairing
@@ -95,4 +99,11 @@ final class InProcessHost: ProxyHost {
     }
 
     func stats() async -> ProviderStats? { service?.stats() }
+
+    /// The control port is given up while the app is in the background and
+    /// taken again in front (`ControlServer.setListening`).
+    func setListening(_ on: Bool) {
+        listening = on
+        service?.setControlListening(on)
+    }
 }
