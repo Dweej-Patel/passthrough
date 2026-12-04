@@ -54,7 +54,13 @@ try {
     & $iscc @arguments (Join-Path $PSScriptRoot '..\windows\installer\Passthrough.iss')
     if ($LASTEXITCODE -ne 0) { throw 'The installer did not build.' }
 } finally {
-    $imported | ForEach-Object { Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($_.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue }
+    # Only what was imported above, by thumbprint. Unsigned, nothing was: piping $null would run once with $null and
+    # name the whole store (Cert:\CurrentUser\My\), which Remove-Item -DeleteKey must never be given.
+    foreach ($cert in @($imported)) {
+        if ($cert -and $cert.Thumbprint) {
+            Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 $setup = Join-Path $Output "Passthrough-$Version-Setup.exe"
