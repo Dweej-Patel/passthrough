@@ -254,6 +254,8 @@ targets:
     info:
       path: iOS/Remote/App/Info.plist
       properties:
+        # The build number of an App Store upload: set CURRENT_PROJECT_VERSION when archiving.
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         PassthroughID: $(PASSTHROUGH_ID).remote
         PassthroughURLScheme: passthrough-remote
         # The App Store name is "Passthrough Remote"; the Home Screen has room for less.
@@ -309,6 +311,7 @@ targets:
     info:
       path: iOS/Remote/Widgets/Info.plist
       properties:
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         PassthroughID: $(PASSTHROUGH_ID).remote
         PassthroughURLScheme: passthrough-remote
         CFBundleDisplayName: PT Remote
