@@ -19,6 +19,10 @@
 # Optional:
 #   BUILD_NUMBER            CFBundleVersion (default 1)
 #   OUT                     output folder (default build/release)
+#   DEVELOPER_ID_PROFILE    a Developer ID provisioning profile (.provisionprofile) for <PASSTHROUGH_ID>.mac, made in
+#                           Certificates, IDs & Profiles. With it, the export signs manually with that profile and the
+#                           Developer ID Application certificate in the keychain; without it, Xcode fetches or creates
+#                           the profile itself, which an API key may do only with the Admin role.
 #
 # The push key (PASSTHROUGH_PUSH_KEY_FILE) is never built in: anyone with the app could read it and send pushes as
 # your team. Downloads send no phone notifications.
@@ -53,6 +57,26 @@ elif [ -n "${NOTARY_KEYCHAIN_PROFILE:-}" ]; then
   notary=(--keychain-profile "$NOTARY_KEYCHAIN_PROFILE")
 else
   die "Nothing to notarize with: set NOTARY_KEYCHAIN_PROFILE, or ASC_KEY_PATH, ASC_KEY_ID and ASC_ISSUER_ID."
+fi
+
+PROFILE="${DEVELOPER_ID_PROFILE:-}"
+PROFILE_UUID=""
+if [ -n "$PROFILE" ]; then
+  [ -f "$PROFILE" ] || die "DEVELOPER_ID_PROFILE names $PROFILE, which isn't there."
+  profile_plist="$(mktemp)"
+  # security cms needs a default keychain; openssl reads the profile without one.
+  security cms -D -i "$PROFILE" > "$profile_plist" 2>/dev/null \
+    || openssl smime -inform der -verify -noverify -in "$PROFILE" > "$profile_plist" 2>/dev/null \
+    || die "DEVELOPER_ID_PROFILE isn't a provisioning profile."
+  PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$profile_plist")"
+  profile_app="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$profile_plist")"
+  rm -f "$profile_plist"
+  [ "$profile_app" = "$TEAM.$ID.mac" ] || die "DEVELOPER_ID_PROFILE is for $profile_app, not $TEAM.$ID.mac."
+  # Both places: Xcode 16 and later read the first, older tools the second.
+  for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+    mkdir -p "$dir"
+    cp "$PROFILE" "$dir/$PROFILE_UUID.provisionprofile"
+  done
 fi
 
 ARCHIVE="$OUT/Passthrough.xcarchive"
@@ -95,20 +119,35 @@ fi
 ok "Archived."
 
 step "Exporting with Developer ID"
+if [ -n "$PROFILE_UUID" ]; then
+  # Manual: the profile given, and the Developer ID Application certificate in the keychain. Only the app itself
+  # needs a profile (its keychain entitlement); the parts inside it are signed with the certificate alone.
+  signing="  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Developer ID Application</string>
+  <key>provisioningProfiles</key>
+  <dict>
+    <key>$ID.mac</key><string>$PROFILE_UUID</string>
+  </dict>"
+  provisioning=()
+else
+  signing="  <key>signingStyle</key><string>automatic</string>"
+  provisioning=(-allowProvisioningUpdates ${auth[@]+"${auth[@]}"})
+fi
 cat > "$OUT/ExportOptions.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>method</key><string>developer-id</string>
-  <key>signingStyle</key><string>automatic</string>
+$signing
   <key>teamID</key><string>$TEAM</string>
   <key>destination</key><string>export</string>
 </dict>
 </plist>
 EOF
+plutil -lint "$OUT/ExportOptions.plist" > /dev/null || die "ExportOptions.plist isn't valid."
 xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$EXPORT" \
-  -exportOptionsPlist "$OUT/ExportOptions.plist" -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} \
+  -exportOptionsPlist "$OUT/ExportOptions.plist" ${provisioning[@]+"${provisioning[@]}"} \
   > "$OUT/export.log" 2>&1 || { tail -n 40 "$OUT/export.log" >&2; die "The export failed; see $OUT/export.log."; }
 [ -d "$APP" ] || die "The export finished but $APP isn't there."
 ok "Exported."
