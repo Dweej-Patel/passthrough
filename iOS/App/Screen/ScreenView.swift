@@ -75,6 +75,16 @@ struct ScreenView: View, Equatable {
             keyboard = false
         }
         .onAppear { AppOrientation.allowed = AppOrientation.standard == .all ? .all : .allButUpsideDown }
+        #if DEBUG
+        .task {
+            // `-PTDemoLandscape 1`: turn the demo screen on its side (for screenshots).
+            guard ScreenModel.demoState != nil, UserDefaults.standard.bool(forKey: "PTDemoLandscape") else { return }
+            try? await Task.sleep(for: .seconds(1))
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+            }
+        }
+        #endif
         .onDisappear {
             model.stop()
             AppOrientation.allowed = AppOrientation.standard
