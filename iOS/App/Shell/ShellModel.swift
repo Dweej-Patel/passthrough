@@ -1489,7 +1489,7 @@ extension ShellModel {
         }
         if state == "ready", macState == nil {
             macState = MacState(awake: true, battery: 0.64, charging: false, minutesLeft: 190, batteryFloor: 0.2, hot: false,
-                                vpn: MacState.vpnOn, vpnName: "NordVPN Germany", killSwitch: true, control: true, internet: false)
+                                vpn: MacState.vpnOn, vpnName: "Work VPN", killSwitch: true, control: true, internet: false)
         }
         if state == "unreachable", macState == nil {
             macState = MacState(awake: false, awakeStopped: MacState.stoppedBattery, battery: 0.2, charging: false, batteryFloor: 0.2, control: true)

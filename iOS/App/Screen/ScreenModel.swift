@@ -1575,6 +1575,13 @@ extension ScreenModel {
         case "failed": phase = .failed("Screen Sharing is off on your Mac. Turn it on in System Settings › General › Sharing.")
         default:
             let size = CGSize(width: 1512, height: 982)
+            // `-PTDemoScreenImage <file>`: a picture to stand in for the screen instead of the drawn one.
+            if let file = UserDefaults.standard.string(forKey: "PTDemoScreenImage"), let picture = UIImage(contentsOfFile: file)?.cgImage {
+                image = picture
+                screenSize = CGSize(width: picture.width / 2, height: picture.height / 2)
+                phase = .live
+                return
+            }
             image = Self.demoImage(size)
             screenSize = size
             phase = .live

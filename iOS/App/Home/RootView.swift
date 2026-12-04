@@ -206,6 +206,12 @@ struct RootView: View {
             try? await Task.sleep(for: .seconds(1))
             if model.shell.reach == .ready { router.showScreen = true }
         }
+        .task {
+            // `-PTDemoOpen <session id>`: open that demo session, as its link would (for screenshots).
+            guard ShellModel.demoState != nil, let id = UserDefaults.standard.string(forKey: "PTDemoOpen") else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            links.open(.session(id, mac: nil))
+        }
         #endif
         .onChange(of: lock.isUnlocked) { _, unlocked in
             // Tear presentations down deterministically when the app locks.
