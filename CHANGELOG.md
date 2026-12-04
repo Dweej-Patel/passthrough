@@ -145,6 +145,15 @@ these steps as written and check each one before building.
 
 ### Added
 
+* **Mac: the clipboard and files, with a PC you're viewing.** The Mac's PC
+  Screen window now shares the clipboard with the PC as a Mac's window does
+  with another Mac: copy on either and paste on the other (text, images and
+  files), and drag files from Finder onto the window to drop them on the PC.
+  Before, it had only *Send Clipboard* and *Copy from PC*, text only; those
+  stay for when sync isn't running. **Sync Clipboard** in the toolbar turns
+  it off. Only the Mac changed: the PC already synced with computers viewing
+  it, and needs Passthrough running in the Windows account that shared it.
+
 * **Passthrough Remote, the App Store app.** A new iPhone and iPad target
   (`PassthroughRemote`, built with `PT_REMOTE`): shells, the screen and the
   Mac's switches, without internet sharing. It runs the control channel only
