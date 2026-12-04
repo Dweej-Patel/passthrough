@@ -197,6 +197,10 @@ final class SessionCoordinator: ObservableObject {
     /// Not before this, reopen a shell-only control channel the phone closed.
     private var shellControlRetryAt = Date.distantPast
     private var shellControlBackoff = ShellChannelBackoff()
+    /// The next try of the shell's channel, at its time even while `tick()` idles at 10 s.
+    private var shellControlRetry: Task<Void, Never>?
+    /// What went wrong when a pairing on screen lost its channel, shown again by the next one.
+    private var pairingLostNote: String?
     /// One automatic helper re-registration per series of connect attempts.
     private var helperRecovery = HelperRecoveryPolicy()
     /// Shell keys go out once per cable connection, not on every tunnel retry.
@@ -490,6 +494,7 @@ final class SessionCoordinator: ObservableObject {
         guard best?.id != device?.id else { return }
         if device != nil { teardown(to: best == nil ? .noDevice : .deviceFound, keepControl: false) }
         device = best
+        pairingLostNote = nil
         if best != nil {
             if phase == .noDevice { phase = .deviceFound }
             shellControlRetryAt = .distantPast
@@ -661,8 +666,20 @@ final class SessionCoordinator: ObservableObject {
     /// paired, linked and its shell key.
     private func ensureShellControl() {
         guard remoteShellEnabled, let device, device.medium == .usb, control == nil, Date() >= shellControlRetryAt else { return }
-        ptLog(.info, "shell: opening the control channel to the \(device.kindName) for pairing and the shell key")
+        // Once per streak: a phone with its app closed is tried every few seconds.
+        ptLog(shellControlBackoff.failures == 0 ? .info : .debug,
+              "shell: opening the control channel to the \(device.kindName) for pairing and the shell key")
         openControl(for: device)
+    }
+
+    /// Tries the shell's channel again once `delay` is up.
+    private func scheduleShellControlRetry(after delay: TimeInterval) {
+        shellControlRetry?.cancel()
+        shellControlRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay + 0.05))
+            guard !Task.isCancelled else { return }
+            self?.ensureShellControl()
+        }
     }
 
     /// The channel kept open for the shell waits for a pairing code.
@@ -850,7 +867,8 @@ final class SessionCoordinator: ObservableObject {
                 // Once paired, or if pairing is cancelled, .helperRequired returns.
                 if !phase.isBusy || tunnelUsesControl {
                     // A fresh channel for a pairing already on screen keeps what went wrong last.
-                    if phase != .pairingRequired { pairingError = nil }
+                    if phase != .pairingRequired { pairingError = pairingLostNote }
+                    pairingLostNote = nil
                     phase = .pairingRequired
                 }
             }
@@ -963,14 +981,19 @@ final class SessionCoordinator: ObservableObject {
                 if !forTunnel, !phase.isConnected { phase = .error(refused.localizedDescription) }
             }
             if !forTunnel {
-                // Only open for the shell: try again later, backing off while the phone keeps refusing.
-                // An unpaired iPad is waiting for someone to show its code: look
-                // again every few seconds rather than backing off to minutes.
-                let retry = device.kind == .iPad && PairingSlots.lookup(for: device, in: tokens) == nil
-                    ? (delay: 5.0, log: shellControlBackoff.failures == 0) : shellControlBackoff.failed()
+                // Only open for the shell: try again in a few seconds (`ShellChannelBackoff`),
+                // so a phone whose app is opened to pair shows its code promptly;
+                // slowly when only the user can fix it.
+                let retry = shellControlBackoff.failed(userMustAct: error is ControlClient.ControlError)
                 if retry.log { ptLog(.warning, "shell: control channel to the \(phoneKindName) closed: \(why); retrying in the background") }
                 shellControlRetryAt = Date().addingTimeInterval(retry.delay)
-                if phase == .pairingRequired { phase = .error("Lost the \(phoneKindName) while pairing: \(why)") }
+                scheduleShellControlRetry(after: retry.delay)
+                if phase == .pairingRequired {
+                    let lost = "Lost the \(phoneKindName) while pairing: \(why)"
+                    // The next channel's pairing shows this (or the code's own trouble) again.
+                    pairingLostNote = pairingError ?? lost
+                    phase = .error(lost)
+                }
             } else if case .pairingRequired = phase {
                 fail("Lost the \(phoneKindName) while pairing: \(why)")
             } else if phase.isConnected || phase.isBusy {
@@ -1143,6 +1166,7 @@ final class SessionCoordinator: ObservableObject {
             shell.revoke(pairingSlot: slot)
         }
         // The fresh channel below grants again once the phone is paired anew.
+        pairingLostNote = nil
         shellGrants.reset()
         shellControlRetryAt = .distantPast
         shellControlBackoff.succeeded()

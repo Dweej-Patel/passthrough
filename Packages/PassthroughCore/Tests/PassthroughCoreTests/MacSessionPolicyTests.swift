@@ -198,12 +198,20 @@ final class MacSessionPolicyTests: XCTestCase {
 
     func testShellChannelBackoff() {
         var backoff = ShellChannelBackoff()
-        let delays = (0..<6).map { _ in backoff.failed() }
-        XCTAssertEqual(delays.map(\.delay), [10, 20, 40, 80, 120, 120])
-        XCTAssertEqual(delays.map(\.log), [true, false, false, false, false, false])
+        let delays = (0..<17).map { _ in backoff.failed() }
+        // 1, 2, 3 s, then 5 s for about a minute, then 30 s.
+        XCTAssertEqual(delays.map(\.delay), [1, 2, 3] + Array(repeating: 5, count: 12) + [30, 30])
+        XCTAssertEqual(delays.map(\.log), [true] + Array(repeating: false, count: 16))
         backoff.succeeded()
         let next = backoff.failed()
-        XCTAssertEqual(next.delay, 10)
+        XCTAssertEqual(next.delay, 1)
         XCTAssertTrue(next.log)
+    }
+
+    func testShellChannelBackoffWhenTheUserMustAct() {
+        var backoff = ShellChannelBackoff()
+        let delays = (0..<6).map { _ in backoff.failed(userMustAct: true) }
+        XCTAssertEqual(delays.map(\.delay), [10, 20, 40, 80, 120, 120])
+        XCTAssertEqual(delays.map(\.log), [true, false, false, false, false, false])
     }
 }

@@ -170,17 +170,34 @@ public struct ShellGrantLedger: Equatable, Sendable {
 }
 
 /// Reopening a control channel kept only for the shell when the phone keeps
-/// refusing it (its app not running): 10 s, doubling to at most 120 s, and
-/// one log line per streak of failures.
+/// refusing or closing it. Plugging the phone in tries at once; this is the
+/// backup for what the Mac can't see, such as the app being opened to pair
+/// after the cable went in (over the cable only the Mac can start a
+/// connection). One log line per streak of failures.
+///
+/// - A refusal or a plain close (the app not open yet, or about to pair):
+///   1, 2 and 3 s, then every 5 s for about a minute, then every 30 s.
+/// - An error retrying can't fix until the user acts (a pairing that can't be
+///   proved, a version mismatch): 10 s, doubling to at most 120 s.
 public struct ShellChannelBackoff: Equatable, Sendable {
     public private(set) var failures = 0
 
     public init() {}
 
+    /// Failures in a streak retried every 5 s before slowing down.
+    static let fastFailures = 3 + 12
+
     /// Records a failure; returns how long to wait and whether to log it.
-    public mutating func failed() -> (delay: TimeInterval, log: Bool) {
+    public mutating func failed(userMustAct: Bool = false) -> (delay: TimeInterval, log: Bool) {
         failures += 1
-        let delay = min(120, 10 * pow(2, Double(min(failures - 1, 4))))
+        let delay: TimeInterval
+        if userMustAct {
+            delay = min(120, 10 * pow(2, Double(min(failures - 1, 4))))
+        } else if failures <= 3 {
+            delay = TimeInterval(failures)
+        } else {
+            delay = failures <= Self.fastFailures ? 5 : 30
+        }
         return (delay, failures == 1)
     }
 
