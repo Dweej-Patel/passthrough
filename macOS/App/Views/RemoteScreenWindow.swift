@@ -287,6 +287,8 @@ final class RemoteScreenModel: ObservableObject {
     /// Sync is running: drops are taken, and the Copy and Send buttons give way to it.
     @Published private(set) var clipActive = false
     private var clipStatusClear: DispatchWorkItem?
+    /// The wait before sync is asked for again: let go of when sync pauses or is turned off, so only one runs.
+    private var clipRetry: DispatchWorkItem?
     private var browser: NWBrowser?
     private var generation = 0
     private var path: ShellPath?
@@ -757,6 +759,8 @@ final class RemoteScreenModel: ObservableObject {
     /// Ends this connection's sync but keeps the window's viewer and what it received.
     private func pauseClipSync() {
         dropClipClient()
+        clipRetry?.cancel()
+        clipRetry = nil
         clipViewer?.disconnect()
         clipActive = false
         clipSession = nil
@@ -766,6 +770,8 @@ final class RemoteScreenModel: ObservableObject {
 
     private func stopClipSync() {
         clipToken = nil
+        clipRetry?.cancel()
+        clipRetry = nil
         clipClient?.disconnect()
         clipClient = nil
         clipViewer?.stop()
@@ -845,10 +851,14 @@ final class RemoteScreenModel: ObservableObject {
         guard clipTries < 5 else {
             return showClipStatus("Clipboard sync with \(macName) stopped. Turn Sync Clipboard off and on to try again.", timed: 8)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        clipRetry?.cancel()
+        let retry = DispatchWorkItem { [weak self] in
             guard let self, gen == self.generation else { return }
+            self.clipRetry = nil
             self.startClipSync()
         }
+        clipRetry = retry
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: retry)
     }
 
     /// A line at the top of the window: the viewer's (it clears its own), or one of the model's that

@@ -118,6 +118,9 @@ public final class ClipSyncViewer {
         copyingOut = nil
         copyingIn = nil
         waiting = nil
+        // A line of this connection's still waiting to clear mustn't later clear whatever the window shows by then.
+        clearStatus?.cancel()
+        clearStatus = nil
     }
 
     /// Ends syncing for good: the window closed, or sync was turned off. Received files go,
