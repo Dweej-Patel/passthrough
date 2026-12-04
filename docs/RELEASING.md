@@ -37,13 +37,22 @@ macOS refuses to open an app from the internet unless it is signed with a **Deve
 
 1. **The certificate.** The team's Account Holder creates a *Developer ID Application* certificate (developer.apple.com ▸ Certificates, IDs & Profiles ▸ Certificates ▸ **+**, or Xcode ▸ Settings ▸ Accounts ▸ Manage Certificates).
 2. **An App Store Connect API key** (App Store Connect ▸ Users and Access ▸ Integrations ▸ Team Keys ▸ **+**). The workflow uses it to notarize the app and to let Xcode fetch the Developer ID provisioning profile. The app's keychain entitlement needs that profile.
-   - With the **Admin** role, Xcode can also sign with a cloud-managed Developer ID certificate, so step 3 is optional.
-   - With the **Developer** role, also do step 3.
+   - Give it the **Developer** role and do step 3. Start there; if Xcode can't fetch the Developer ID provisioning profile with it, try **App Manager**.
+   - Avoid **Admin**. It would let Xcode sign with a cloud-managed certificate (making step 3 optional), but an Admin key can manage the whole App Store Connect account, and it sits in CI.
    - Download the `.p8` (Apple lets you download it only once). Note its Key ID and the Issuer ID shown above the list.
-3. **Optional: the certificate as a .p12.** Export it from Keychain Access (the certificate with its private key) with a password. With it in the workflow, the disk image itself is signed and notarized too, not only the app inside.
+3. **The certificate as a .p12** (needed unless the key is Admin). Export it from Keychain Access (the certificate with its private key) with a password. With it in the workflow, the disk image itself is signed and notarized too, not only the app inside.
 4. **A bundle ID base for downloads**, such as `com.example.passthrough`, registered to (or available to) the team. See `Config/Identity.xcconfig`. It names things on the Mac only (keychain items, the helper's launchd label), so a phone built with another ID still pairs.
 
-In the repository's **Settings ▸ Secrets and variables ▸ Actions**:
+#### Where the secrets go: the `release` environment
+
+The signing secrets are an environment's, not the repository's, so they reach only a release run you approve. Anyone who can push a `v*` tag runs that commit's own copy of the workflow, so the secrets must not be handed to every run.
+
+1. **Settings ▸ Environments ▸ New environment**, named `release`:
+   - **Required reviewers:** yourself (leave *Prevent self-review* off if you are the only reviewer). Each release then waits for your approval before the Mac and Windows jobs start.
+   - **Deployment branches and tags:** *Selected branches and tags*, with the branch `main` and the tag pattern `v*`.
+2. **Settings ▸ Rules ▸ Rulesets ▸ New tag ruleset** targeting `v*`: restrict creations, updates and deletions, with only the repository admin role allowed to bypass. Then only you can make or move a release tag.
+
+Add the secrets and the variable below under **Settings ▸ Environments ▸ release** (not the repository-wide *Secrets and variables ▸ Actions*):
 
 | Name | Kind | Value |
 |---|---|---|
@@ -51,8 +60,8 @@ In the repository's **Settings ▸ Secrets and variables ▸ Actions**:
 | `ASC_KEY_P8` | secret | The whole `.p8` file's text |
 | `ASC_KEY_ID` | secret | The key's Key ID |
 | `ASC_ISSUER_ID` | secret | The Issuer ID |
-| `DEVELOPER_ID_P12_BASE64` | secret, optional | `base64 -i DeveloperID.p12 \| pbcopy` |
-| `DEVELOPER_ID_P12_PASSWORD` | secret, optional | The `.p12`'s password |
+| `DEVELOPER_ID_P12_BASE64` | secret (unless the key is Admin) | `base64 -i DeveloperID.p12 \| pbcopy` |
+| `DEVELOPER_ID_P12_PASSWORD` | secret (with the .p12) | The `.p12`'s password |
 | `PASSTHROUGH_ID` | **variable** | The bundle ID base from step 4 |
 
 **On your own Mac instead of CI:** with the Developer ID certificate in your keychain, store notarization credentials once, then run the script:
@@ -69,7 +78,7 @@ The disk image is in `build/release`. The script builds the PC-screen engine in 
 
 Unsigned, the installer works, but Windows SmartScreen shows *Windows protected your PC* and people must choose **More info ▸ Run anyway**. A code-signing certificate removes the "unknown publisher" warning. SmartScreen still warns about a new certificate until its downloads build up reputation.
 
-To sign, add a `.pfx` code-signing certificate:
+To sign, add a `.pfx` code-signing certificate to the `release` environment, like the Mac's secrets:
 
 | Name | Kind | Value |
 |---|---|---|

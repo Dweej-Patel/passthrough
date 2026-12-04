@@ -58,6 +58,9 @@ jobs:
     name: Mac disk image
     needs: version
     runs-on: macos-15
+    # The signing secrets live in this environment, not the repository: it runs only from main or a v* tag, and only
+    # once its required reviewer approves the run (a pushed tag runs that commit's own copy of this file).
+    environment: release
     # A cold Remote Desktop engine build alone can take 90 minutes; it is cached after.
     timeout-minutes: 180
     env:
@@ -163,6 +166,8 @@ jobs:
     name: Windows installer
     needs: version
     runs-on: windows-latest
+    # As the Mac job: the optional Windows signing certificate is the environment's.
+    environment: release
     timeout-minutes: 60
     env:
       VERSION: ${{ needs.version.outputs.version }}
