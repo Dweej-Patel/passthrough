@@ -156,11 +156,15 @@ build_slice() {
     macosx) platform_flags=(-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET="$MAC_MIN") ;;
   esac
   # Nothing from Homebrew or pkg-config may be found: everything is in this build or the SDK.
+  # USE_VERSION_FROM_GIT_TAG=OFF: the release tarball has no .source_tag, so FreeRDP would otherwise take its version
+  # from `git describe --exact-match --tags` of the repository it sits in: ours. On a tagged commit (v1.0.0) that made
+  # it version 1 and named its libraries libfreerdp1.a, not libfreerdp3.a.
   PKG_CONFIG_LIBDIR="$BUILD/no-pkgconfig" PKG_CONFIG_PATH="" cmake -S "$FREERDP_SRC" -B "$dir/freerdp" -G Ninja \
     "${platform_flags[@]}" \
     -DCMAKE_INSTALL_PREFIX="$dir/out" \
     -DCMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local" \
     -DOPENSSL_ROOT_DIR="$dir/ossl" -DOPENSSL_USE_STATIC_LIBS=ON -DCMAKE_FIND_ROOT_PATH="$dir/ossl" \
+    -DUSE_VERSION_FROM_GIT_TAG=OFF \
     "${FREERDP_OPTIONS[@]}" >"$dir/freerdp-configure.log"
   cmake --build "$dir/freerdp" -j "$JOBS" >"$dir/freerdp-build.log"
   cmake --install "$dir/freerdp" >"$dir/freerdp-install.log"
