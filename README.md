@@ -44,6 +44,7 @@ Internet over the cable, a Mac that stays awake while you're gone, its shell and
 - [Getting started](#getting-started)
   - [Downloading](#downloading)
   - [Building it yourself](#building-it-yourself)
+  - [Passthrough Remote](#passthrough-remote)
   - [Updating and removing](#updating-and-removing)
   - [Notifications](#notifications)
 - [User interface](#user-interface)
@@ -183,6 +184,14 @@ The [full setup](docs/GUIDE.md#setup) covers bundle IDs, signing, the wireless l
 
 </details>
 
+### Passthrough Remote
+
+A second iPhone and iPad app, built from the same code, for the App Store: a
+remote for your Mac or PC (shells, the screen, Keep awake, the VPN) with no
+internet sharing in it at all. Install it from source with
+`./passthrough iphone install --remote`. It isn't on the App Store yet; see
+[docs/APP_STORE.md](docs/APP_STORE.md) and its [privacy policy](docs/PRIVACY.md).
+
 ### Updating and removing
 
 Rebuild the Mac and the phones from the same commit:
@@ -287,6 +296,7 @@ The Mac routes its traffic into a tunnel that ends on the phone, and the phone o
 - [Android notes](android/README.md)
 - [Windows](windows/README.md)
 - [Releasing](docs/RELEASING.md)
+- [Passthrough Remote on the App Store](docs/APP_STORE.md) and its [privacy policy](docs/PRIVACY.md)
 - [Changelog](CHANGELOG.md)
 - [Security](SECURITY.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)

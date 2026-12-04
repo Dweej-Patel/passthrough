@@ -21,6 +21,7 @@ final class ProtocolFixtureTests: XCTestCase {
     func testConstantsMatch() throws {
         let f = try fixtures()
         XCTAssertEqual(f["protocolVersion"] as? Int, PassthroughProtocol.version)
+        XCTAssertEqual(f["oldestProtocolVersion"] as? Int, PassthroughProtocol.oldestVersion)
         let ports = try XCTUnwrap(f["ports"] as? [String: Int])
         XCTAssertEqual(ports["socks"], Int(PassthroughProtocol.defaultSOCKSPort))
         XCTAssertEqual(ports["control"], Int(PassthroughProtocol.defaultControlPort))

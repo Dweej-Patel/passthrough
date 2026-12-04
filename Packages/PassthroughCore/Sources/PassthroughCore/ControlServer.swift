@@ -52,6 +52,10 @@ public final class ControlServer: @unchecked Sendable {
     private let counter: ByteCounter
     private let statusProvider: @Sendable () -> DeviceStatus
     private let socksPort: UInt16
+    /// Listed in every `welcome` (`PassthroughProtocol.Offer`).
+    private let offers: [String]
+    /// Where a computer that says it holds a different pairing is noted for the app to show (`PairingTrouble`).
+    private let trouble: PairingTrouble?
     fileprivate let queue = DispatchQueue(label: "\(PassthroughProtocol.identifier).control")
     private var listeners: [NWListener] = []
     private var peers: [ObjectIdentifier: Peer] = [:]
@@ -64,6 +68,8 @@ public final class ControlServer: @unchecked Sendable {
 
     public init(port: UInt16 = PassthroughProtocol.defaultControlPort,
                 socksPort: UInt16,
+                offers: [String] = PassthroughProtocol.Offer.full,
+                trouble: PairingTrouble? = nil,
                 registry: PairingRegistry,
                 counter: ByteCounter,
                 unauthenticatedTimeout: TimeInterval = PassthroughProtocol.unauthenticatedTimeout,
@@ -71,6 +77,8 @@ public final class ControlServer: @unchecked Sendable {
                 statusProvider: @escaping @Sendable () -> DeviceStatus) {
         self.port = port
         self.socksPort = socksPort
+        self.offers = offers
+        self.trouble = trouble
         self.registry = registry
         self.counter = counter
         self.unauthenticatedTimeout = unauthenticatedTimeout
@@ -142,6 +150,8 @@ public final class ControlServer: @unchecked Sendable {
         onClientsChanged?(authenticatedMacs())
     }
 
+    fileprivate func pairingTaken(_ clientID: String) { trouble?.clear(clientID) }
+
     fileprivate func clientsChanged() {
         onClientsChanged?(authenticatedMacs())
     }
@@ -153,10 +163,10 @@ public final class ControlServer: @unchecked Sendable {
         case ControlEnvelope.hello:
             guard peer.hello == nil else { return [] }
             let version = message.protocolVersion ?? 0
-            guard version == PassthroughProtocol.version else {
-                ptLog(.warning, version < PassthroughProtocol.version
-                      ? "A computer with an older Passthrough tried to connect: update Passthrough on it"
-                      : "A computer with a newer Passthrough tried to connect: update Passthrough on this phone")
+            // A newer computer is let in: it talks this phone's version, or
+            // refuses it by its own minimum and says which side to update.
+            guard version >= PassthroughProtocol.oldestVersion else {
+                ptLog(.warning, "A computer with an older Passthrough tried to connect: update Passthrough on it")
                 // Our version tells the Mac which side to update.
                 var e = Self.error(.unsupportedVersion)
                 e.protocolVersion = PassthroughProtocol.version
@@ -179,6 +189,7 @@ public final class ControlServer: @unchecked Sendable {
             // Mac's fresh nonce and only says something to whoever holds K.
             if let key = registry.pairingKey(clientID: id) {
                 reply.paired = true
+                peer.provedPairing = true
                 reply.proof = ControlAuth.phoneProof(key: key, clientID: id, macNonce: macNonce, phoneNonce: phoneNonce).base64EncodedString()
             } else {
                 reply.paired = false
@@ -224,7 +235,10 @@ public final class ControlServer: @unchecked Sendable {
                 return [Self.error(failure)]
             }
         case ControlEnvelope.link:
-            // Only a Mac that already proved its pairing may link.
+            // Only a Mac that already proved its pairing may link, and only a
+            // phone that shares its internet has a link to give (Passthrough
+            // Remote keeps no link key; an older Mac that asks gets no answer).
+            guard offers.contains(PassthroughProtocol.Offer.internet) else { return [] }
             guard let mac = peer.mac, let cert = message.certSHA256, cert.count == 64,
                   let key = message.linkKey.flatMap({ Data(base64Encoded: $0) }), key.count == 32 else { return [] }
             // No reply if the key could not be stored: the Mac stays unlinked
@@ -273,6 +287,22 @@ public final class ControlServer: @unchecked Sendable {
             return [reply]
         case ControlEnvelope.ping:
             return [ControlEnvelope(t: ControlEnvelope.pong)]
+        case ControlEnvelope.error:
+            // The computer says it holds a different pairing for this device than
+            // the one this phone just proved (`pairingReplaced`): noted for the app
+            // to show. A connection that just ended is never noted. The computer
+            // can't prove it (it holds another key), so anything that knows a
+            // paired computer's ID can say this: it is only ever a note, changes
+            // nothing about the pairing, and is taken once, after which the
+            // connection is done. An iPad says its own on its side.
+            if message.reason == ControlEnvelope.pairingReplaced, peer.provedPairing, peer.mac == nil, let hello = peer.hello,
+               let known = registry.clients.first(where: { $0.id == hello.clientID }) {
+                peer.reject()
+                guard !known.isIPad else { return [] }
+                ptLog(.warning, "\(known.name) says it holds a different pairing for this device: forget it on both sides and pair again")
+                trouble?.note(hello.clientID)
+            }
+            return []
         default:
             return []
         }
@@ -303,10 +333,12 @@ public final class ControlServer: @unchecked Sendable {
     /// phone's name and status wait until the Mac has proved its pairing (the
     /// `status` answering `auth`) or paired with the code (`paired`). The Mac
     /// already knows the kind of phone from the cable, which is all its
-    /// pairing prompt needs.
+    /// pairing prompt needs. `offers` says what kind of app this is (whether
+    /// it shares its internet), which the Mac needs before it routes.
     private func welcome() -> ControlEnvelope {
         var reply = ControlEnvelope(t: ControlEnvelope.welcome)
         reply.protocolVersion = PassthroughProtocol.version
+        reply.offers = offers
         return reply
     }
 
@@ -355,6 +387,8 @@ private final class Peer: @unchecked Sendable {
     private(set) var isRejected = false
     /// Wrong pairing codes sent on this connection.
     var wrongCodes = 0
+    /// The welcome carried this phone's proof of the pairing.
+    var provedPairing = false
     /// What the Mac's hello said carries this connection ("usb" or "wireless").
     var via: String?
 
@@ -393,6 +427,7 @@ private final class Peer: @unchecked Sendable {
             mac = ConnectedMac(id: id, name: name, since: Date(), wireless: via.map { $0 == "wireless" },
                                kind: server.clientKind(id), hostKind: server.hostKind(id))
             ptLog(.info, "\(name) connected")
+            server.pairingTaken(id)
             server.clientsChanged()
         }
     }

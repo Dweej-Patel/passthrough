@@ -110,9 +110,9 @@ class ControlServer(
     private fun hello(m: ControlEnvelope, peer: Peer): List<ControlEnvelope> {
         if (peer.hello != null) return emptyList()
         val version = m.protocolVersion ?: 0
-        if (version != PassthroughProtocol.VERSION) {
-            ptLog(PtLog.Level.WARNING, if (version < PassthroughProtocol.VERSION) "A computer with an older Passthrough tried to connect: update Passthrough on it"
-                else "A computer with a newer Passthrough tried to connect: update Passthrough on this phone")
+        // A newer computer is let in: it talks this phone's version, or refuses it and says which side to update.
+        if (version < PassthroughProtocol.OLDEST_VERSION) {
+            ptLog(PtLog.Level.WARNING, "A computer with an older Passthrough tried to connect: update Passthrough on it")
             peer.reject()
             // Our version tells the Mac which side to update.
             return listOf(ControlEnvelope(ControlEnvelope.ERROR, reason = PairingFailure.UNSUPPORTED_VERSION.wire, protocolVersion = PassthroughProtocol.VERSION))

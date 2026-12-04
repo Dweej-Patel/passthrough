@@ -252,9 +252,11 @@ final class ShellModel: ObservableObject {
         })
         // Notices turned on or off, or a new device token: the Mac connected now hears.
         // `@Published` fires before the change lands: read it on the next turn.
+        #if !PT_REMOTE
         pushChanges = PushRegistrar.shared.$token.combineLatest(PushRegistrar.shared.$enabled, PushRegistrar.shared.$denied)
             .dropFirst()
             .sink { [weak self] _ in DispatchQueue.main.async { self?.sendPushRegistration() } }
+        #endif
         watcher.hiddenSessions = { [weak self] in self?.hiddenSessions ?? ShellHiddenSessions() }
         watcher.discovered = { [weak self] credential in
             guard let self else { return nil }
@@ -750,10 +752,16 @@ final class ShellModel: ObservableObject {
     /// Tells the Mac connected now what this phone wants: notices sealed with
     /// that Mac's key, or none. Sent on every connection and whenever it changes.
     func sendPushRegistration() {
+        #if PT_REMOTE
+        // Passthrough Remote has no notifications: every Mac is told to send none.
+        guard reach == .ready, let client else { return }
+        client.setPush(nil)
+        #else
         guard reach == .ready, let client, let mac = clientMacID else { return }
         let registration = PushRegistrar.shared.registration(for: mac)
         if registration == nil, !PushRegistrar.shared.enabled { macSendsNotices = nil }
         client.setPush(registration)
+        #endif
     }
 
     /// The terminal screen is up: what the attached session shows is being

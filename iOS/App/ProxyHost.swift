@@ -1,6 +1,8 @@
 import Foundation
 import UIKit
+#if !PT_REMOTE
 import NetworkExtension
+#endif
 import PassthroughCore
 
 /// Where the proxy runs: in the VPN extension, which keeps serving in the
@@ -17,7 +19,8 @@ protocol ProxyHost: AnyObject {
 
 enum HostState { case stopped, starting, running, stopping }
 
-/// Runs the service inside the packet tunnel extension.
+#if !PT_REMOTE
+/// Runs the service inside the packet tunnel extension (not in Passthrough Remote).
 @MainActor
 final class ExtensionHost: ProxyHost {
     var onStateChange: ((HostState) -> Void)?
@@ -52,6 +55,7 @@ final class ExtensionHost: ProxyHost {
         }
     }
 }
+#endif
 
 /// Runs the service in the app process; iOS suspends it once the app leaves the screen.
 @MainActor
@@ -71,9 +75,9 @@ final class InProcessHost: ProxyHost {
         try service.start()
         self.service = service
         // A phone serving in the foreground stays awake so the Mac keeps its
-        // internet. An iPad's app serves only pairing and the shell key while
-        // it's open, and should lock as usual.
-        if !ThisDevice.isPad {
+        // internet. An iPad's app (and Passthrough Remote) serves only pairing
+        // and the shell key while it's open, and should lock as usual.
+        if !AppModel.servesWhileOpen {
             UIApplication.shared.isIdleTimerDisabled = true
             ptLog(.info, "Serving in the foreground. Keep Passthrough open.")
         }

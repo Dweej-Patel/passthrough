@@ -39,7 +39,12 @@ final class PendingLinks: ObservableObject {
 
 struct KeepMacAwakeIntent: AppIntent {
     static let title: LocalizedStringResource = "Keep Mac awake"
+    // Literals: the App Intents metadata is read at build time.
+    #if PT_REMOTE
+    static let description = IntentDescription("Opens Passthrough Remote and turns on Keep awake on your Mac.")
+    #else
     static let description = IntentDescription("Opens Passthrough and turns on Keep awake on your Mac.")
+    #endif
     static let openAppWhenRun = true
 
     @MainActor func perform() async throws -> some IntentResult {
@@ -50,7 +55,12 @@ struct KeepMacAwakeIntent: AppIntent {
 
 struct MacVPNOnIntent: AppIntent {
     static let title: LocalizedStringResource = "Turn on Mac VPN"
+    // Literals: the App Intents metadata is read at build time.
+    #if PT_REMOTE
+    static let description = IntentDescription("Opens Passthrough Remote and turns on your Mac's VPN.")
+    #else
     static let description = IntentDescription("Opens Passthrough and turns on your Mac's VPN.")
+    #endif
     static let openAppWhenRun = true
 
     @MainActor func perform() async throws -> some IntentResult {

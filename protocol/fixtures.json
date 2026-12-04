@@ -1,6 +1,7 @@
 {
   "_comment": "Shared by the Swift tests (Packages/PassthroughCore), the Kotlin tests (android/) and the C# tests (windows/). Change it and all three suites must agree. See protocol/README.md.",
   "protocolVersion": 2,
+  "oldestProtocolVersion": 2,
   "ports": {
     "socks": 7890,
     "control": 7891
@@ -59,6 +60,9 @@
     },
     {
       "line": "{\"t\":\"welcome\",\"protocolVersion\":2,\"paired\":false,\"nonce\":\"YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8=\"}"
+    },
+    {
+      "line": "{\"t\":\"welcome\",\"protocolVersion\":2,\"paired\":false,\"nonce\":\"YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8=\",\"offers\":[\"internet\",\"remote\"]}"
     },
     {
       "line": "{\"t\":\"auth\",\"proof\":\"zC5fd9NGXIKwv4lYJrFtQt+R/GV5de9PjT/xd0T2bIw=\"}"
