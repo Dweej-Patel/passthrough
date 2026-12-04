@@ -45,7 +45,9 @@ cable on the same port. Where the app itself answers (Remote, and Passthrough
 on an iPad) the one in front has the port: an app gives it up in the
 background and takes it back in front, retrying if the other still holds it.
 On an iPhone, Passthrough's VPN extension keeps answering with the app closed,
-so while the VPN is on a computer reaches Passthrough, not Remote. Use one of
+so while the VPN is on a computer reaches Passthrough, not Remote (the same
+if it shares from the app in "Foreground only" and is still running behind
+Remote). With both side by side on an iPad, the one opened first has the port. Use one of
 the two on a given device, or pair them with different computers.
 
 When it happens the app whose pairing was replaced says so, under the computer

@@ -136,7 +136,7 @@ private struct LockScreen: View {
                 Text(AppEdition.appName).font(PTTheme.display(32))
                 PTPill("Locked", icon: "lock.fill", tint: .secondary)
             }
-            Text(AppEdition.isRemote ? "Unlock to reach your Mac or PC." : "Your Mac stays online while Passthrough is locked.")
+            Text(AppEdition.lockedLine)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

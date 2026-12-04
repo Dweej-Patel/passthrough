@@ -10,8 +10,11 @@ enum AppEdition {
     static let appName = "Passthrough Remote"
     /// Ends the app lock's footnote.
     static let lockNote = ""
+    /// Under the name on the lock screen.
+    static let lockedLine = "Unlock to reach your Mac or PC."
     #else
     static let lockNote = " Locking the app never stops sharing: your Mac stays online."
+    static let lockedLine = "Your Mac stays online while Passthrough is locked."
 
     static let isRemote = false
     static let appName = "Passthrough"

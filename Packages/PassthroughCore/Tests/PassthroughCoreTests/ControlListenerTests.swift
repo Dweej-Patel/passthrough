@@ -13,6 +13,16 @@ final class ControlListenerTests: XCTestCase {
 
     /// A plain listening socket on the loopback address, v4 or v6, without address reuse.
     private func hold(port: UInt16, v6: Bool) -> Int32 {
+        // A listener just cancelled lets go of the port a moment later: tried for a while.
+        let deadline = Date().addingTimeInterval(5)
+        while true {
+            if let sock = tryHold(port: port, v6: v6) { return sock }
+            if Date() > deadline { XCTFail("the test could not take the port"); return -1 }
+            usleep(50_000)
+        }
+    }
+
+    private func tryHold(port: UInt16, v6: Bool) -> Int32? {
         let sock = socket(v6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0)
         var bound: Int32 = -1
         if v6 {
@@ -22,8 +32,7 @@ final class ControlListenerTests: XCTestCase {
             var addr = sockaddr_in(); addr.sin_family = sa_family_t(AF_INET); addr.sin_port = port.bigEndian; addr.sin_addr.s_addr = inet_addr("127.0.0.1")
             bound = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
         }
-        XCTAssertEqual(bound, 0, "the test could not take the port")
-        XCTAssertEqual(listen(sock, 4), 0)
+        guard bound == 0, listen(sock, 4) == 0 else { close(sock); return nil }
         return sock
     }
 
@@ -58,7 +67,7 @@ final class ControlListenerTests: XCTestCase {
         holders.forEach { close($0) }
         let deadline = Date().addingTimeInterval(8)
         var answered = false
-        while !answered, Date() < deadline { answered = welcomed(port: port) }
+        while !answered, Date() < deadline { answered = welcomed(port: port); if !answered { usleep(50_000) } }
         XCTAssertTrue(answered, "the service took the port once it was free")
     }
 
@@ -72,7 +81,7 @@ final class ControlListenerTests: XCTestCase {
         defer { server.stop() }
         var deadline = Date().addingTimeInterval(5)
         var answered = false
-        while !answered, Date() < deadline { answered = welcomed(port: port) }
+        while !answered, Date() < deadline { answered = welcomed(port: port); if !answered { usleep(50_000) } }
         XCTAssertTrue(answered)
 
         server.setListening(false)
@@ -87,7 +96,7 @@ final class ControlListenerTests: XCTestCase {
         server.setListening(true)
         deadline = Date().addingTimeInterval(5)
         answered = false
-        while !answered, Date() < deadline { answered = welcomed(port: port) }
+        while !answered, Date() < deadline { answered = welcomed(port: port); if !answered { usleep(50_000) } }
         XCTAssertTrue(answered, "listening again")
         XCTAssertTrue(server.isRunning)
     }
