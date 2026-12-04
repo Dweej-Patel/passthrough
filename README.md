@@ -81,7 +81,12 @@ When the phone changes something, a notice grows out of the notch (or drops in u
 <p align="center">
   <img src="docs/images/windows-flyout-this-pc.png" width="346" alt="Passthrough's tray flyout on Windows, This PC tab: the PC is reachable by two phones, with the Stay awake on mains power switch">
   &nbsp;
+  <img src="docs/images/windows-flyout-remote.png" width="346" alt="Passthrough's tray flyout on Windows, Remote tab: two phones and one computer can reach this PC, nobody is on it now, and under Your computers a MacBook Pro with Screen and New shell buttons">
+</p>
+<p align="center">
   <img src="docs/images/windows-settings-remote-access.png" width="420" alt="Passthrough settings on Windows, Remote access page: the switch to use this PC's shell from your phones, the shells offered, the screen through Remote Desktop, and each paired phone with its Screen and Share boxes">
+  &nbsp;
+  <img src="docs/images/windows-settings-computers.png" width="420" alt="Passthrough settings on Windows, Computers with access page: a MacBook Pro that a phone gave access, with Turn off screen and Revoke, and the switch to share the clipboard with computers viewing this screen">
 </p>
 
 A tray app and a background service. Plug a phone in to pair it (an Android phone through adb), then turn on **Remote access**: paired phones open the PC's shells from anywhere, running as you and never elevated, and a Mac you share the PC with can see its screen. The flyout's **Remote** tab lists your computers: the PC opens a Mac's shell in Windows Terminal and a Mac's screen in its own window, with real full screen, a shared clipboard and file drops. Settings lists each phone and each computer with access, with **Stop** and **Revoke…**. [More](docs/GUIDE.md#windows)
