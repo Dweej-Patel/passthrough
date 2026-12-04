@@ -177,7 +177,17 @@ final class EchoServer {
             }
             loop()
         }
+        // Listening before anyone connects: a client with no socket of its own to open first (a stream
+        // handed over in memory) asks at once, and is refused if the listener isn't up yet.
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { state in
+            switch state {
+            case .ready, .failed, .cancelled: ready.signal()
+            default: break
+            }
+        }
         listener.start(queue: .global())
+        _ = ready.wait(timeout: .now() + 5)
     }
 }
 
