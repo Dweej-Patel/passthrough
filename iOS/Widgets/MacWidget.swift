@@ -14,7 +14,7 @@ struct MacWidget: Widget {
                 .widgetURL(AppLink.mac(entry.snapshot?.macID).url)
         }
         .configurationDisplayName("Mac")
-        .description("Your Mac's awake time and shells, as Passthrough last saw them.")
+        .description("Your Mac's awake time and shells, as \(AppEdition.appName) last saw them.")
         .supportedFamilies([.systemSmall])
     }
 
@@ -88,7 +88,7 @@ private struct MacWidgetView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Image(systemName: "laptopcomputer").foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                Text("Open Passthrough to see your Mac here.").font(.caption).foregroundStyle(.secondary)
+                Text("Open \(AppEdition.appName) to see your Mac here.").font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }

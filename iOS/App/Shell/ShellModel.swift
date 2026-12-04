@@ -29,7 +29,7 @@ final class ShellModel: ObservableObject {
             let w = HostWords(kind: .mac, name: nil, device: ThisDevice.name)
             switch self {
             case .needsPasscode: return HostCopy.needsPasscode(w)
-            case .locked: return HostCopy.locked(w)
+            case .locked: return HostCopy.locked(w, app: AppEdition.appName)
             case .keyUnavailable: return HostCopy.keyUnavailable(w)
             case .noAccess: return HostCopy.noAccess(w)
             case .unreachable: return HostCopy.unreachable(w, fromAnywhere: fromAnywhere)
@@ -360,7 +360,7 @@ final class ShellModel: ObservableObject {
                                   at: { $0.formatted(date: .omitted, time: .shortened) },
                                   sleepsAfter: hostFacts?.sleepAfter.flatMap(Self.sleepsAfter))
         case .noAccess: return accessRefused ? HostCopy.revoked(w) : HostCopy.noAccess(w)
-        case .locked: return HostCopy.locked(w)
+        case .locked: return HostCopy.locked(w, app: AppEdition.appName)
         case .needsPasscode: return HostCopy.needsPasscode(w)
         case .keyUnavailable: return HostCopy.keyUnavailable(w)
         }

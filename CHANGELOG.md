@@ -180,6 +180,17 @@ these steps as written and check each one before building.
   left for the account holder and the review notes; docs/PRIVACY.md is its
   privacy policy.
 
+* **Passthrough and Passthrough Remote on one iPad no longer block each other
+  on the cable.** Both answer a computer on the same port, and on an iPad both
+  answer from the app itself. The one opened second never got the port (and
+  said it was listening), so a computer plugged in reached nothing: no pairing
+  prompt. Now an app that answers only while open gives up the port in the
+  background and takes it back in front, and the control service retries a
+  port it could not get (or lost while suspended) until it has it, saying so
+  in the log. A phone sharing internet from the app or the VPN extension keeps
+  its port as before. Remote's lock screen, unlock prompt and widgets also
+  name Passthrough Remote, not Passthrough.
+
 * **A pairing a computer no longer accepts says so on the phone.** A Mac
   that holds a different pairing for an iPhone or iPad than the one the app
   proves (as when Passthrough and Passthrough Remote on one device pair with

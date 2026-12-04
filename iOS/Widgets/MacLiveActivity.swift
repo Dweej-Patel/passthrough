@@ -124,7 +124,7 @@ private struct LockScreenActivity: View {
             }
             HStack(alignment: .firstTextBaseline) {
                 AwakeTime(state: state, stale: stale).font(.title2.weight(.bold))
-                Text(stale ? "open Passthrough to update" : state.charging ? "" : "awake left").font(.caption).foregroundStyle(.secondary)
+                Text(stale ? "open \(AppEdition.appName) to update" : state.charging ? "" : "awake left").font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             }
             if state.waitingSession != nil {

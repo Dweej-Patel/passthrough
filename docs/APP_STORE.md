@@ -41,8 +41,11 @@ iPhone or iPad, not one for each app on it. Pairing Remote with a computer
 replaces that device's Passthrough pairing there: Passthrough then fails to
 prove its pairing ("could not prove it is paired") until you forget the device
 on the computer and pair again, which un-pairs Remote. Both apps also answer the
-cable on the same port, and Passthrough's VPN extension keeps answering with
-the app closed, so with both installed a computer may reach either. Use one of
+cable on the same port. Where the app itself answers (Remote, and Passthrough
+on an iPad) the one in front has the port: an app gives it up in the
+background and takes it back in front, retrying if the other still holds it.
+On an iPhone, Passthrough's VPN extension keeps answering with the app closed,
+so while the VPN is on a computer reaches Passthrough, not Remote. Use one of
 the two on a given device, or pair them with different computers.
 
 When it happens the app whose pairing was replaced says so, under the computer

@@ -101,7 +101,7 @@ final class AppLock: ObservableObject {
             return
         }
         do {
-            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock Passthrough")
+            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock \(AppEdition.appName)")
             open(with: ctx)
         } catch {
             Self.log.notice("Unlock not completed: \(error.localizedDescription, privacy: .public)")
@@ -145,7 +145,7 @@ final class AppLock: ObservableObject {
         case .biometryLockout:
             return "\(method.title) is locked. Unlock with your passcode."
         case .passcodeNotSet:
-            return "Set a passcode in the Settings app to lock Passthrough."
+            return "Set a passcode in the Settings app to lock \(AppEdition.appName)."
         default:
             return "Couldn't unlock. Try again."
         }

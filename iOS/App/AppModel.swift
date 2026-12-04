@@ -159,7 +159,20 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in Task { @MainActor in self?.refreshShell() } }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
-            .sink { [weak self] _ in Task { @MainActor in await self?.bootstrap() } }
+            .sink { [weak self] _ in Task { @MainActor in
+                if Self.servesWhileOpen { self?.inProcessHost.setListening(true) }
+                await self?.bootstrap()
+            } }
+            .store(in: &cancellables)
+        // An app that serves only while open (an iPad's, and Passthrough Remote)
+        // gives up the control port in the background: Passthrough and Passthrough
+        // Remote use the same one, and iOS keeps a suspended app's port, so the
+        // app in front could never take it. A phone serving internet in the
+        // foreground keeps its port, as before.
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in Task { @MainActor in
+                if Self.servesWhileOpen { self?.inProcessHost.setListening(false) }
+            } }
             .store(in: &cancellables)
     }
 

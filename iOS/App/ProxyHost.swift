@@ -95,4 +95,8 @@ final class InProcessHost: ProxyHost {
     }
 
     func stats() async -> ProviderStats? { service?.stats() }
+
+    /// The control port is given up while the app is in the background and
+    /// taken again in front (`ControlServer.setListening`).
+    func setListening(_ on: Bool) { service?.setControlListening(on) }
 }
