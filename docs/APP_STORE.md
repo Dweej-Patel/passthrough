@@ -90,7 +90,9 @@ its own "could not prove it is paired" message.
    `FreeRDP` under "Resolved source packages": a folder first built without
    the engine can keep resolving without it from SwiftPM's manifest cache
    (`~/Library/Caches/org.swift.swiftpm/manifests`; delete it and archive
-   again). The upload refuses App Intent descriptions that contain "Mac".
+   again). The upload refuses App Intent descriptions that contain "Mac". Each upload
+   needs its own build number: add `CURRENT_PROJECT_VERSION=<n>` to the
+   `xcodebuild archive` command (Remote's Info.plists take it).
 7. **TestFlight** internal first, then external for a Beta App Review read,
    then submit.
 
