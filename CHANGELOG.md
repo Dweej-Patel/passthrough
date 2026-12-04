@@ -145,6 +145,16 @@ these steps as written and check each one before building.
 
 ### Added
 
+* **Mac: Sharp Text for a PC's screen.** The PC Screen window asked Windows
+  for a desktop the size of the window in points, so on a Retina display each
+  Windows pixel was stretched over four and text looked soft next to Windows
+  App. **Sharp Text** (toolbar, or the Windows menu) asks instead for the
+  display's own pixels and raises Windows' scale to match (200 % on a Retina
+  Mac, the largest step that fits within 4096 pixels a side), so things stay
+  the same size and are drawn crisply. Off by default: it changes Windows'
+  scale for the session, which the window otherwise never does, and some
+  older apps on the PC handle that badly. Remembered on this Mac for every PC.
+  On a display at 1x it changes nothing.
 * **Mac: the clipboard and files, with a PC you're viewing.** The Mac's PC
   Screen window now shares the clipboard with the PC as a Mac's window does
   with another Mac: copy on either and paste on the other (text, images and

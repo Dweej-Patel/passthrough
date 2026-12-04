@@ -86,6 +86,33 @@ public enum WindowsDisplay {
         }
     }
 
+    /// The desktop a Mac's window asks for. `pixels`: the picture's area in device pixels; `scale`: the display's
+    /// (2 on Retina); `hostScale`: the PC's own monitor's.
+    ///
+    /// Plain: the area in this Mac's points, drawn at the PC's own scale, so things are about the size they are on
+    /// this Mac and Windows' scale never changes; a Retina display stretches it, and text is soft.
+    ///
+    /// `sharp`: as many of the display's own pixels as the caps allow, and Windows' scale raised by as much (the
+    /// largest step that fits), so things are the same size, drawn with more pixels each. Windows' scale changes for
+    /// the session, which the plain shape never does. On a display at 1x it is the plain shape.
+    ///
+    /// Even sides, at least 800 x 600, at most 4096; sharp, also at most `mostPixels`.
+    public static func macWindow(pixels: CGSize, scale: CGFloat, hostScale: Int = 100, sharp: Bool = false) -> ScreenShape {
+        let scale = max(scale, 1)
+        let wide = pixels.width / scale * CGFloat(hostScale) / 100, high = pixels.height / scale * CGFloat(hostScale) / 100
+        var desktopScale = hostScale
+        if sharp {
+            let room = min(scale, longestSide / max(wide, high, 1), (mostPixels / max(wide * high, 1)).squareRoot())
+            let step = scales.last { CGFloat($0) <= CGFloat(hostScale) * room + 0.5 } ?? hostScale
+            desktopScale = max(step, hostScale)
+        }
+        let factor = CGFloat(desktopScale) / CGFloat(hostScale)
+        let fit = min(1, longestSide / max(wide * factor, high * factor, 1))
+        let width = min(max(Int(wide * factor * fit), 800), Int(longestSide)) & ~1
+        let height = min(max(Int(high * factor * fit), 600), Int(longestSide)) & ~1
+        return ScreenShape(width: width, height: height, desktopScale: desktopScale, deviceScale: deviceScale(for: desktopScale))
+    }
+
     /// The device scale factor Windows pairs with a desktop scale.
     public static func deviceScale(for desktopScale: Int) -> Int {
         desktopScale < 150 ? 100 : desktopScale <= 225 ? 140 : 180

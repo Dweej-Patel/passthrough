@@ -133,6 +133,13 @@ struct PCScreenWindow: View {
                 }
                 .help("Keys for \(model.name) that this Mac's keyboard keeps for itself")
                 .disabled(model.phase != .live)
+                Toggle(isOn: $model.sharpText) { Label("Sharp Text", systemImage: "textformat.size") }
+                    .help(model.sharpText
+                          ? "\(model.name) is drawn at this display's full resolution. Click to go back to the PC's own scale."
+                          : "Draw \(model.name) at this display's full resolution, for sharper text. Windows' scale goes up "
+                            + "while you're connected, which some older apps on \(model.name) handle badly.")
+                    .accessibilityLabel("Sharp Text")
+                    .accessibilityValue(model.sharpText ? "On" : "Off")
                 Toggle(isOn: $model.clipSyncOn) { Label("Sync Clipboard", systemImage: "list.clipboard") }
                     .help(model.clipActive
                           ? "Copies here and on \(model.name) can be pasted on the other, and files dropped on the window land there. Click to stop."
@@ -372,6 +379,16 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
             if clipSyncOn { startClipSync() } else { stopClipSync() }
         }
     }
+    static let sharpTextKey = "pcScreenSharpText"
+    /// Draw the PC at this display's own pixels, Windows' scale raised to match (`WindowsDisplay.macWindow`).
+    /// Off: Windows keeps the PC's own scale, and a Retina display stretches the picture. For every PC.
+    @Published var sharpText = UserDefaults.standard.bool(forKey: PCScreenModel.sharpTextKey) {
+        didSet {
+            guard sharpText != oldValue else { return }
+            UserDefaults.standard.set(sharpText, forKey: Self.sharpTextKey)
+            viewChanged(pixels: view.pixels, scale: view.scale)
+        }
+    }
     /// Sync is running: drops are taken, and the Copy and Send buttons give way to it.
     @Published private(set) var clipActive = false
     private var clipClient: ShellClient?
@@ -489,16 +506,10 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
         client.connect(discovered: nil)
     }
 
-    /// The desktop to ask for: the picture's area in this Mac's points, drawn at the PC's own scale (100 % until it
-    /// says otherwise), so things are about the size they are on this Mac and Windows' scale never changes. Even
-    /// sides, at least 800 x 600, at most 4096.
-    static func shape(pixels: CGSize, scale: CGFloat, hostScale: Int = 100) -> ScreenShape {
-        let points = CGSize(width: pixels.width / max(scale, 1), height: pixels.height / max(scale, 1))
-        let wide = points.width * CGFloat(hostScale) / 100, high = points.height * CGFloat(hostScale) / 100
-        let fit = min(1, 4096 / max(wide, high, 1))
-        let width = min(max(Int(wide * fit), 800), 4096) & ~1
-        let height = min(max(Int(high * fit), 600), 4096) & ~1
-        return ScreenShape(width: width, height: height, desktopScale: hostScale, deviceScale: WindowsDisplay.deviceScale(for: hostScale))
+    /// The desktop to ask for: the picture's area at the PC's own scale (100 % until it says otherwise), in this
+    /// Mac's points, or with Sharp Text in its pixels at a scale raised to match (`WindowsDisplay.macWindow`).
+    private func desktopShape(pixels: CGSize, scale: CGFloat) -> ScreenShape {
+        WindowsDisplay.macWindow(pixels: pixels, scale: scale, hostScale: hostScale, sharp: sharpText)
     }
 
     /// The user chose to connect though someone is at the PC.
@@ -521,7 +532,7 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
         reshapeTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(Int(wait * 1000)))
             guard !Task.isCancelled, let self, gen == self.generation, let engine = self.engine else { return }
-            let next = Self.shape(pixels: self.view.pixels, scale: self.view.scale, hostScale: self.hostScale)
+            let next = self.desktopShape(pixels: self.view.pixels, scale: self.view.scale)
             guard WindowsDisplay.worthAsking(next, current: self.asked) else { return }
             self.asked = next
             self.askedAt = ProcessInfo.processInfo.systemUptime
@@ -640,7 +651,7 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
             return fail("This Mac couldn't start the screen view. Try again.")
         }
         self.login = nil
-        shape = Self.shape(pixels: view.pixels, scale: view.scale, hostScale: hostScale)
+        shape = self.desktopShape(pixels: view.pixels, scale: view.scale)
         asked = shape
         let helperEnd = FileHandle(fileDescriptor: pair.1, closeOnDealloc: true)
         splice = StreamSplice(stream, initialBytes: initialBytes, FileDescriptorStream(descriptor: pair.0)) { [weak self] _ in
@@ -1126,6 +1137,8 @@ struct PCScreenCommands: Commands {
             }
             .disabled(model?.phase != .live)
             Divider()
+            Toggle("Sharp Text", isOn: Binding(get: { model?.sharpText ?? false }, set: { model?.sharpText = $0 }))
+                .disabled(model == nil)
             Button("Forget Saved Sign-In") { model?.forgetSavedLogin() }
                 .disabled(model == nil)
         }

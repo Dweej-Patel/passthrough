@@ -142,6 +142,43 @@ final class WindowsDisplayTests: XCTestCase {
         XCTAssertTrue(WindowsDisplay.worthAsking(ScreenShape(width: 1000, height: 2000, desktopScale: 150), current: current))
     }
 
+    /// A Mac's window, plain: its points at the PC's own scale, as before the sharp choice.
+    func testAMacWindowPlainIsItsPointsAtThePCsScale() {
+        let retina = CGSize(width: 2880, height: 1800)
+        XCTAssertEqual(WindowsDisplay.macWindow(pixels: retina, scale: 2), ScreenShape(width: 1440, height: 900))
+        XCTAssertEqual(WindowsDisplay.macWindow(pixels: retina, scale: 2, hostScale: 150),
+                       ScreenShape(width: 2160, height: 1350, desktopScale: 150, deviceScale: 140))
+        // Never under 800 x 600.
+        XCTAssertEqual(WindowsDisplay.macWindow(pixels: CGSize(width: 960, height: 600), scale: 2), ScreenShape(width: 800, height: 600))
+    }
+
+    /// Sharp: the display's own pixels, Windows' scale raised by as much, so things stay the size they were.
+    func testAMacWindowSharpUsesTheDisplaysPixels() {
+        let retina = CGSize(width: 2880, height: 1800)
+        XCTAssertEqual(WindowsDisplay.macWindow(pixels: retina, scale: 2, sharp: true),
+                       ScreenShape(width: 2880, height: 1800, desktopScale: 200, deviceScale: 140))
+        // A display at 1x has no more pixels to give: the plain shape.
+        let plain = CGSize(width: 1440, height: 900)
+        XCTAssertEqual(WindowsDisplay.macWindow(pixels: plain, scale: 1, sharp: true), WindowsDisplay.macWindow(pixels: plain, scale: 1))
+    }
+
+    /// Past the caps, the largest scale step that fits, and the same size of things at it.
+    func testAMacWindowSharpPastTheCapsTakesASmallerStep() {
+        // 1512 x 945 points at the PC's 150 %: 2268 x 1418, twice that is past the caps; 225 % (1.5x) fits.
+        let shape = WindowsDisplay.macWindow(pixels: CGSize(width: 3024, height: 1890), scale: 2, hostScale: 150, sharp: true)
+        XCTAssertEqual(shape.desktopScale, 225)
+        XCTAssertEqual(shape.deviceScale, 140)
+        XCTAssertLessThanOrEqual(max(shape.width, shape.height), 4096)
+        XCTAssertLessThanOrEqual(shape.width * shape.height, 8_300_000)
+        XCTAssertEqual(Double(shape.width) / Double(shape.height), 1.6, accuracy: 0.01)
+        // A 5K display full screen: never past 4096 or the pixel cap, never under the PC's own scale.
+        let huge = WindowsDisplay.macWindow(pixels: CGSize(width: 5120, height: 2880), scale: 2, hostScale: 100, sharp: true)
+        XCTAssertLessThanOrEqual(huge.width * huge.height, 8_300_000)
+        XCTAssertGreaterThanOrEqual(huge.desktopScale, 100)
+        XCTAssertEqual(huge.width % 2, 0)
+        XCTAssertEqual(huge.height % 2, 0)
+    }
+
     func testAChangeSettlesAndWindowsIsAskedAtMostOnceEveryTwoSeconds() {
         // Never asked: only the settle.
         XCTAssertEqual(WindowsDisplay.wait(now: 100, lastAsked: nil), 1)
