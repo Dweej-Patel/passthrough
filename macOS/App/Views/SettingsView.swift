@@ -5,7 +5,7 @@ import PassthroughUI
 
 /// The Settings tabs; `SettingsWindow.show(_:tab:)` opens one directly.
 enum SettingsTab: String {
-    case general, remoteShell, vpn, network, diagnostics
+    case general, remoteShell, macros, vpn, network, diagnostics
     static let storageKey = "settingsTab"
 }
 
@@ -16,6 +16,7 @@ struct SettingsView: View {
         TabView(selection: $tab) {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
             RemoteShellSettings().tabItem { Label("Remote Shell", systemImage: "terminal") }.tag(SettingsTab.remoteShell)
+            MacrosSettings().tabItem { Label("Macros", systemImage: "command.square") }.tag(SettingsTab.macros)
             VPNSettings().tabItem { Label("VPN", systemImage: "lock.shield") }.tag(SettingsTab.vpn)
             NetworkSettings().tabItem { Label("Network", systemImage: "network") }.tag(SettingsTab.network)
             DiagnosticsSettings().tabItem { Label("Diagnostics", systemImage: "stethoscope") }.tag(SettingsTab.diagnostics)

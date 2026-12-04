@@ -1428,6 +1428,28 @@ final class ScreenVideoStreamerTests: XCTestCase {
         waitUntil("stopped") { sink.stops.get() == 2 }
     }
 
+    /// A screen pass's view (another Mac's) may be the Mac's microphone, for dictation there, but
+    /// still doesn't hear the Mac: its sound is refused.
+    func testARestrictedViewMayBeTheMicrophoneButNotHearTheMac() {
+        let sink = RecordingVoice()
+        let streamer = ScreenVideoStreamer(capture: { FakeCapture(width: 320, height: 200) }, input: { _ in RecordingInput() },
+                                           voice: { sink }, sound: { FakeSound() }, restricted: true)
+        let (mac, phone) = MemoryPipe.pair()
+        streamer.start(stream: mac, initialBytes: Data()) {}
+        addTeardownBlock { streamer.stop() }
+        let events = Locked<[ScreenVideoClient.Event]>([])
+        let client = ScreenVideoClient(stream: phone, maxSide: 320, queue: DispatchQueue(label: "test")) { event in
+            events.set(events.get() + [event])
+        }
+        client.start()
+        client.microphone(true)
+        waitUntil("on") { events.get().contains { if case .microphone(.on) = $0 { return true } else { return false } } }
+        client.voice(Data([1, 0, 2, 0]))
+        waitUntil("played") { sink.played.get() == Data([1, 0, 2, 0]) }
+        client.sound(true)
+        waitUntil("sound refused") { events.get().contains { if case .sound(.failed) = $0 { return true } else { return false } } }
+    }
+
     /// The Mac's sound goes to a phone that asked for it, from when the capture is up until
     /// the phone says stop; a capture that ends by itself is started again.
     func testTheMacsSoundGoesToAPhoneThatAsks() {

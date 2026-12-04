@@ -35,6 +35,8 @@
 	<string></string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Passthrough listens for your linked phone on the local network, such as the phone's Personal Hotspot, when it connects wirelessly.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Passthrough sends your voice to another Mac while you turn the microphone on in its screen window, so dictation there can hear you.</string>
 	<key>PassthroughID</key>
 	<string>$(PASSTHROUGH_ID)</string>
 	<key>PassthroughPushTeamID</key>

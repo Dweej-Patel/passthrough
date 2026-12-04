@@ -20,6 +20,10 @@ struct RemoteScreenWindow: View {
     let macID: String
     @EnvironmentObject private var shell: RemoteShellController
     @StateObject private var model = RemoteScreenModel()
+    @ObservedObject private var macros = MacMacroStore.shared
+    @Environment(\.openSettings) private var openSettings
+    /// The Type box is open.
+    @State private var typing = false
     /// Confirmed with Touch ID or this Mac's password, once per window: whoever
     /// is at this Mac can't take over the other one with a click.
     @State private var unlocked = false
@@ -68,6 +72,9 @@ struct RemoteScreenWindow: View {
         .navigationTitle(model.macName)
         .navigationSubtitle(model.clipActive && !model.subtitle.isEmpty ? "\(model.subtitle) · clipboard shared" : model.subtitle)
         .toolbar {
+            ScreenMacroToolbar(model: model, store: macros, typing: $typing) {
+                SettingsWindow.show(openSettings, tab: .macros)
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Toggle(isOn: $model.clipSyncOn) { Label("Sync Clipboard", systemImage: "list.clipboard") }
                     .help(model.clipActive
@@ -221,6 +228,8 @@ struct ClipStatusBadge: View {
     }
 }
 
+extension RemoteScreenModel: MacMacroTarget {}
+
 extension RemoteScreenModel: RemoteScreenSource {
     var isLive: Bool { phase == .live }
     var optionIsShortcut: Bool { false }
@@ -343,6 +352,12 @@ final class RemoteScreenModel: ObservableObject {
         browser = nil
         client?.disconnect()
         client = nil
+        macroTask?.cancel()
+        macroTask = nil
+        if globeHeld { video?.function(false) }
+        globeHeld = false
+        // The microphone ends with the stream on the other Mac too.
+        stopMicrophone(tellMac: false)
         video?.close()
         video = nil
         pathTask?.cancel()
@@ -429,6 +444,8 @@ final class RemoteScreenModel: ObservableObject {
             default:
                 NSSound.beep()
             }
+        case let .microphone(state):
+            microphoneAnswered(state)
         case let .movedAway(name):
             fail("\(name) took over this view of \(macName)'s screen.")
         case let .closed(error):
@@ -583,6 +600,121 @@ final class RemoteScreenModel: ObservableObject {
 
     func key(_ keysym: UInt32, modifiers: ScreenVideoWire.Modifiers) { video?.key(keysym, modifiers: modifiers) }
     func text(_ text: String) { video?.text(text) }
+    func function(_ down: Bool) { video?.function(down) }
+
+    // MARK: Macros
+
+    /// The 🌐 key is held down on the other Mac (push-to-talk dictation there), until the button is clicked again.
+    @Published private(set) var globeHeld = false
+    private var macroTask: Task<Void, Never>?
+
+    func holdGlobe(_ held: Bool) {
+        guard phase == .live || !held, held != globeHeld else { return }
+        globeHeld = held
+        function(held)
+    }
+
+    /// Runs `macro` on the other Mac; one started while another runs replaces it.
+    func run(_ macro: MacMacro) {
+        guard phase == .live else { return NSSound.beep() }
+        macroTask?.cancel()
+        macroTask = Task { [weak self] in
+            guard let self else { return }
+            await MacMacroRunner.run(macro, on: self)
+        }
+    }
+
+    // MARK: Microphone
+
+    /// This Mac's microphone as the other Mac's "Passthrough Microphone" input, as a phone's can be: dictation there
+    /// (Wispr Flow, the Mac's own) hears what is said here.
+    enum Microphone: Equatable { case off, starting, on }
+    @Published private(set) var microphone = Microphone.off
+    private var voiceCapture: MacVoiceCapture?
+    private var microphoneTimeout: Task<Void, Never>?
+
+    /// On or off. On: macOS is asked for the microphone (the first time), then the other Mac; recording starts once
+    /// the other Mac takes it.
+    func toggleMicrophone() {
+        guard microphone == .off else { return stopMicrophone() }
+        guard phase == .live, video != nil else { return }
+        microphone = .starting
+        let gen = generation
+        Task { [weak self] in
+            let allowed = await MacVoiceCapture.requestPermission()
+            guard let self, gen == self.generation, self.microphone == .starting else { return }
+            guard allowed else {
+                self.microphone = .off
+                return self.showClipStatus("Allow the microphone for Passthrough in System Settings ▸ Privacy & Security ▸ Microphone.", timed: 8)
+            }
+            guard let video = self.video else { self.microphone = .off; return }
+            video.microphone(true)
+            self.microphoneTimeout?.cancel()
+            self.microphoneTimeout = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled, let self, self.microphone == .starting else { return }
+                self.microphone = .off
+                self.showClipStatus("\(self.macName) didn't answer. Update Passthrough on it to use this Mac's microphone.", timed: 8)
+            }
+        }
+    }
+
+    private func microphoneAnswered(_ state: ScreenVideoWire.MicrophoneState) {
+        microphoneTimeout?.cancel()
+        microphoneTimeout = nil
+        switch state {
+        case .on:
+            guard microphone == .starting, let video else { return }
+            let capture = MacVoiceCapture(onSamples: { [weak video] in video?.voice($0) }, onStopped: { [weak self] in
+                Task { @MainActor in self?.microphoneLost() }
+            })
+            do {
+                try capture.start()
+            } catch {
+                let reason = error as NSError
+                ptLog(.warning, "remote screen: the microphone couldn't be started: \(reason.domain) \(reason.code)")
+                microphone = .off
+                video.microphone(false)
+                return showClipStatus("This Mac's microphone couldn't be started.", timed: 8)
+            }
+            voiceCapture = capture
+            microphone = .on
+            showClipStatus("\(macName) hears this Mac's microphone. Pick Passthrough Microphone as the input there.", timed: 6)
+        case .off:
+            if microphone != .off { stopMicrophone(tellMac: false) }
+        case .notInstalled:
+            stopMicrophone(tellMac: false)
+            showClipStatus("On \(macName), install Phone as microphone in Passthrough's Settings ▸ Remote Shell.", timed: 10)
+        case .failed:
+            stopMicrophone(tellMac: false)
+            // A Mac from before passes could be its microphone answers this too.
+            showClipStatus("\(macName) didn't take this Mac's microphone. Update Passthrough on it, or check its Passthrough Microphone.", timed: 10)
+        }
+    }
+
+    /// The input changed under the recording (a headset plugged or unplugged).
+    private func microphoneLost() {
+        guard microphone == .on else { return }
+        stopMicrophone()
+        showClipStatus("This Mac's microphone changed. Turn the microphone on again.", timed: 8)
+    }
+
+    private func stopMicrophone(tellMac: Bool = true) {
+        microphoneTimeout?.cancel()
+        microphoneTimeout = nil
+        voiceCapture?.stop()
+        voiceCapture = nil
+        guard microphone != .off else { return }
+        microphone = .off
+        if tellMac { video?.microphone(false) }
+    }
+
+    /// Typed on the other Mac, as from its own keyboard: what was dictated or written on this one.
+    func type(_ typed: String, pressReturn: Bool) {
+        guard phase == .live, !typed.isEmpty || pressReturn else { return }
+        if !typed.isEmpty { text(typed) }
+        if pressReturn { key(RFBKeys.returnKey, modifiers: []) }
+    }
 
     func gesture(_ gesture: ScreenVideoWire.Gesture, phase: ScreenVideoWire.GesturePhase, value: Double) {
         video?.gesture(gesture, phase: phase, value: value)

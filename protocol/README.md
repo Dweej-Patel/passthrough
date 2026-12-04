@@ -825,6 +825,9 @@ Phone → Mac:
   with `microphone state`; the phone records and sends `voice` only once
   that says on, and the Mac drops voice at any other time. It ends with the
   stream. A Mac that predates it skips the message and doesn't answer.
+  A screen pass's view (another Mac's) may be the microphone too; a Mac
+  from before that answers it `failed`. Its `sound` and `curtain` stay
+  refused.
 - `29` voice: what the phone's microphone heard next, as 16-bit
   little-endian mono samples at 16 kHz, at most 8 KiB a message (the phone
   sends one about every 10 ms). The Mac plays it to the device as it comes,
