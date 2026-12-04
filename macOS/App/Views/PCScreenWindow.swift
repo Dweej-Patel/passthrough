@@ -1,4 +1,5 @@
 import AppKit
+import ClipSync
 import IOSurface
 import IrohTransport
 import LocalAuthentication
@@ -99,6 +100,9 @@ struct PCScreenWindow: View {
                     .padding(.top, 10)
                     .transition(.opacity)
                     .allowsHitTesting(false)
+            } else if model.phase == .live, let status = model.clipStatus {
+                // What clipboard sync is doing, once the note above has gone.
+                ClipStatusBadge(status: status)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: model.showsLockedNote)
@@ -111,7 +115,7 @@ struct PCScreenWindow: View {
         // Moved to a display with another scale: the same points are other pixels.
         .onChange(of: displayScale) { _, _ in model.viewChanged(pixels: viewPixels, scale: displayScale) }
         .navigationTitle(model.name)
-        .navigationSubtitle(model.subtitle)
+        .navigationSubtitle(model.clipActive && !model.subtitle.isEmpty ? "\(model.subtitle) · clipboard shared" : model.subtitle)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
@@ -126,12 +130,23 @@ struct PCScreenWindow: View {
                 }
                 .help("Keys for \(model.name) that this Mac's keyboard keeps for itself")
                 .disabled(model.phase != .live)
-                Button { model.sendClipboard() } label: { Label("Send Clipboard", systemImage: "doc.on.clipboard") }
-                    .help("Paste this Mac's clipboard text on \(model.name)")
-                    .disabled(model.phase != .live)
-                Button { model.copyFromPC() } label: { Label("Copy from PC", systemImage: "square.and.arrow.down.on.square") }
-                    .help("Copy what is selected on \(model.name) to this Mac's clipboard")
-                    .disabled(model.phase != .live)
+                Toggle(isOn: $model.clipSyncOn) { Label("Sync Clipboard", systemImage: "list.clipboard") }
+                    .help(model.clipActive
+                          ? "Copies here and on \(model.name) can be pasted on the other, and files dropped on the window land there. Click to stop."
+                          : model.clipSyncOn
+                            ? "Clipboard sync with \(model.name) isn't running right now"
+                            : "Share the clipboard with \(model.name), and drop files on it")
+                    .accessibilityLabel("Sync Clipboard")
+                    .accessibilityValue(model.clipActive ? "On, running" : model.clipSyncOn ? "On, not running" : "Off")
+                // While sync runs, a copy on either side is already on the other: the two buttons give way to it.
+                if !model.clipActive {
+                    Button { model.sendClipboard() } label: { Label("Send Clipboard", systemImage: "doc.on.clipboard") }
+                        .help("Paste this Mac's clipboard text on \(model.name)")
+                        .disabled(model.phase != .live)
+                    Button { model.copyFromPC() } label: { Label("Copy from PC", systemImage: "square.and.arrow.down.on.square") }
+                        .help("Copy what is selected on \(model.name) to this Mac's clipboard")
+                        .disabled(model.phase != .live)
+                }
             }
         }
         .onAppear {
@@ -343,6 +358,29 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
     private var copyUntil: TimeInterval?
     @Published private(set) var showsLockedNote = false
     private var saidLockedNote = false
+    /// What clipboard sync is doing, shown for a while (nil: nothing to say).
+    @Published private(set) var clipStatus: ClipStatus?
+    /// Sync this Mac's clipboard with the PC's while the window is open. The same setting as a Mac's window.
+    @Published var clipSyncOn = UserDefaults.standard.object(forKey: RemoteScreenModel.clipSyncKey) as? Bool ?? true {
+        didSet {
+            guard clipSyncOn != oldValue else { return }
+            UserDefaults.standard.set(clipSyncOn, forKey: RemoteScreenModel.clipSyncKey)
+            clipTries = 0
+            if clipSyncOn { startClipSync() } else { stopClipSync() }
+        }
+    }
+    /// Sync is running: drops are taken, and the Copy and Send buttons give way to it.
+    @Published private(set) var clipActive = false
+    private var clipClient: ShellClient?
+    private var clipDialer: IrohShellDialer?
+    private var clipViewer: ClipSyncViewer?
+    /// Tries in a row that didn't get through, so a PC that keeps refusing isn't asked forever.
+    private var clipTries = 0
+    /// The client asking for sync now: events from any other are ignored.
+    private var clipToken: UUID?
+    /// The sync session now, to tell whether it's still the one that started a while ago.
+    private var clipSession: UUID?
+    private var clipStatusClear: DispatchWorkItem?
     private var noteTask: Task<Void, Never>?
 
     var isLive: Bool { phase == .live }
@@ -378,6 +416,7 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
     /// The window closed: nothing of the login stays in memory.
     func close() {
         stop()
+        stopClipSync()
         held = nil
         remembered = nil
         remember = nil
@@ -501,6 +540,8 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
         lostTask?.cancel()
         lostTask = nil
         copyUntil = nil
+        // The picture is reconnecting or stopped: sync pauses, and what it received stays (it may be on this clipboard).
+        pauseClipSync()
         showsLockedNote = false
         asked = nil
         askedAt = nil
@@ -673,7 +714,10 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
                 }
             }
         }
+        let wasLive = phase == .live
         phase = .live
+        // Beside the picture, on a connection of its own: the PC syncs only with a computer it is showing its screen to.
+        if !wasLive { startClipSync() }
         subtitle = switch path {
         case .relay?: "Keys go to \(name) · through a relay"
         case .direct?: "Keys go to \(name) · direct"
@@ -848,6 +892,166 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
         // The PC's copy window and its answer's wait (RDPClipboard's 2 s and 3 s, in the helper), and a moment.
         copyUntil = ProcessInfo.processInfo.systemUptime + 6
         engine.copySelection()
+    }
+}
+
+// MARK: - Clipboard sync
+
+/// The PC's Remote Desktop carries the picture and the keys; the clipboard and dropped files go beside it, on the
+/// same connection of its own a Mac's window uses (protocol/README.md, "Clipboard sync"), to Passthrough in the
+/// Windows account being viewed. Without it (off there, or an older Passthrough) Send Clipboard and Copy from PC stay.
+extension PCScreenModel {
+    var acceptsDrops: Bool { clipActive }
+
+    func drop(_ urls: [URL], x: Double, y: Double) {
+        clipViewer?.drop(urls, x: UInt16(min(max(x, 0), 1) * 65535), y: UInt16(min(max(y, 0), 1) * 65535))
+    }
+
+    /// Asks the PC for clipboard sync, once the picture is live.
+    fileprivate func startClipSync() {
+        guard clipSyncOn, phase == .live, clipClient == nil, clipViewer?.isActive != true, let computer, let identity else { return }
+        clipTries += 1
+        let gen = generation
+        // Events from a client this model has since let go of (it disconnects with a late
+        // `.disconnected`) are ignored: they mustn't end or retry the current one.
+        let token = UUID()
+        clipToken = token
+        let credential = computer.credential
+        let dialer = credential.irohID.map(IrohInfo.isValidID) == true ? IrohShellDialer() : nil
+        clipDialer = dialer
+        let client = ShellClient(credential: credential, queue: .main, iroh: dialer, mode: .automatic, identity: identity) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleClip(event, generation: gen, token: token) }
+        }
+        clipClient = client
+        client.connect(discovered: nil)
+    }
+
+    /// Ends this connection's sync but keeps the window's viewer and what it received.
+    fileprivate func pauseClipSync() {
+        dropClipClient()
+        clipViewer?.disconnect()
+        clipActive = false
+        clipSession = nil
+        clipStatusClear?.cancel()
+        clipStatusClear = nil
+        clipStatus = nil
+    }
+
+    fileprivate func stopClipSync() {
+        pauseClipSync()
+        clipViewer?.stop()
+        clipViewer = nil
+    }
+
+    /// Lets go of the client asking for sync (its later events are ignored).
+    private func dropClipClient() {
+        clipToken = nil
+        clipClient?.disconnect()
+        clipClient = nil
+        clipDialer?.shutdown()
+        clipDialer = nil
+    }
+
+    private func handleClip(_ event: ShellClient.Event, generation gen: Int, token: UUID) {
+        guard gen == generation, token == clipToken else {
+            if case let .clipSync(stream, _) = event { stream.cancel() }
+            return
+        }
+        switch event {
+        case .ready:
+            clipClient?.requestClipSync()
+        case let .clipSync(stream, initialBytes):
+            clipToken = nil
+            clipClient = nil   // it let go of the stream; the dialer stays up for it
+            // One per window, across reconnects: the copies it received stay where its clipboard points.
+            let viewer = clipViewer ?? ClipSyncViewer(hostName: name) { [weak self] in self?.showClipStatus($0) }
+            clipViewer = viewer
+            clipActive = true
+            // The cap counts tries in a row that didn't hold: one that lasts a while starts it again,
+            // a PC that accepts and closes at once doesn't.
+            let session = UUID()
+            clipSession = session
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+                guard let self, self.clipSession == session, self.clipActive else { return }
+                self.clipTries = 0
+            }
+            // Only what's copied from now on goes over: opening the window doesn't change the PC's clipboard.
+            viewer.start(stream: stream, initialBytes: initialBytes) { [weak self, weak viewer] in
+                guard let self, let viewer, self.clipViewer === viewer else { return }
+                self.clipEnded(generation: gen)
+            }
+        case let .clipSyncRefused(reason):
+            dropClipClient()
+            switch reason {
+            // The view's start hadn't reached it yet: ask again shortly.
+            case .noScreenView: retryClipSync(after: 1.5, generation: gen)
+            case .clipSyncOff: showClipStatus("Clipboard sync is off on \(name). Send Clipboard and Copy from PC still work.", timed: 8)
+            // Passthrough in that Windows account takes a moment to see it is the one being viewed, right after
+            // the sign-in: asked again a few times before saying so.
+            case .clipSyncUnavailable:
+                retryClipSync(after: 3, generation: gen,
+                              givingUp: "\(name) can't sync its clipboard: Passthrough has to be running there, in the Windows account "
+                                + "that gave this Mac access. Send Clipboard and Copy from PC still work.")
+            // Too old to know the request.
+            default: showClipStatus("\(name) needs a newer Passthrough to sync the clipboard. Send Clipboard and Copy from PC still work.", timed: 8)
+            }
+        case .failed(_, _), .disconnected:
+            dropClipClient()
+            retryClipSync(after: 3, generation: gen)
+        default:
+            break
+        }
+    }
+
+    private func clipEnded(generation gen: Int) {
+        guard gen == generation else { return }
+        clipSession = nil
+        clipActive = false
+        clipDialer?.shutdown()
+        clipDialer = nil
+        retryClipSync(after: 3, generation: gen)
+    }
+
+    private func retryClipSync(after delay: TimeInterval, generation gen: Int, givingUp: String? = nil) {
+        guard clipTries < 5 else {
+            return showClipStatus(givingUp ?? "Clipboard sync with \(name) stopped. Turn Sync Clipboard off and on to try again.", timed: 10)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, gen == self.generation else { return }
+            self.startClipSync()
+        }
+    }
+
+    /// A line at the top of the window: the viewer's (it clears its own), or one of the model's that
+    /// goes after `timed` seconds.
+    private func showClipStatus(_ status: ClipStatus?) {
+        clipStatusClear?.cancel()
+        clipStatusClear = nil
+        clipStatus = status
+    }
+
+    private func showClipStatus(_ text: String, timed seconds: TimeInterval) {
+        clipStatusClear?.cancel()
+        clipStatus = ClipStatus(text)
+        let clear = DispatchWorkItem { [weak self] in
+            self?.clipStatus = nil
+            self?.clipStatusClear = nil
+        }
+        clipStatusClear = clear
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: clear)
+    }
+
+    func dropRefused(outsidePicture: Bool) {
+        // Only over nothing, or over another of these timed lines: never over the viewer's (a question,
+        // a Stop button, a copy's progress).
+        guard clipStatus == nil || clipStatusClear != nil else { return }
+        if outsidePicture, clipActive {
+            showClipStatus("Drop on the picture to put them there on \(name).", timed: 3)
+        } else if !clipSyncOn {
+            showClipStatus("Turn on Sync Clipboard to drop files on \(name).", timed: 3)
+        } else if !clipActive {
+            showClipStatus("Clipboard sync with \(name) isn't running, so files can't go there.", timed: 3)
+        }
     }
 }
 

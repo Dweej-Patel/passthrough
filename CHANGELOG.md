@@ -145,6 +145,14 @@ these steps as written and check each one before building.
 
 ### Added
 
+* **Mac: the clipboard and files, with a PC you're viewing.** The Mac's PC
+  Screen window now shares the clipboard with the PC as a Mac's window does
+  with another Mac: copy on either and paste on the other (text, images and
+  files), and drag files from Finder onto the window to drop them on the PC.
+  Before, it had only *Send Clipboard* and *Copy from PC*, text only; those
+  stay for when sync isn't running. **Sync Clipboard** in the toolbar turns
+  it off. Only the Mac changed: the PC already synced with computers viewing
+  it, and needs Passthrough running in the Windows account that shared it.
 * **iPhone and iPad: a PC's screen, in normal builds.** It's no longer behind
   the developer switch (`-PTWindowsScreen`, `./passthrough iphone install
   --pc-screen`): a Release build with the Remote Desktop engine shows it, as
