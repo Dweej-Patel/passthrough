@@ -31,6 +31,23 @@ final class ShellRouter: ObservableObject {
 
 enum RootTab: Hashable { case mac, shells, activity, device }
 
+extension RootView {
+    /// Debug builds: the tab to open on, for screenshots (`-PTDemoTab shells|activity|device`, beside `-PTDemoShell`).
+    static var demoTab: RootTab? {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "PTDemoTab") {
+        case "mac": .mac
+        case "shells": .shells
+        case "activity": .activity
+        case "device": .device
+        default: nil
+        }
+        #else
+        nil
+        #endif
+    }
+}
+
 /// A full-screen cover presented through UIKit, not SwiftUI's own: measured, every
 /// publish of the app's model (at least one a second: device facts, the log, traffic
 /// while serving) reached a SwiftUI cover as a trait change, and UIKit redrew every
@@ -128,7 +145,7 @@ struct RootView: View {
     @EnvironmentObject private var lock: AppLock
     @StateObject private var router = ShellRouter()
     @ObservedObject private var links = PendingLinks.shared
-    @State private var tab: RootTab = .mac
+    @State private var tab: RootTab = Self.demoTab ?? .mac
     @State private var showPairing = false
     @State private var showSettings = false
     /// A link closed what was showing for the Mac being left: its terminal waits for
@@ -178,7 +195,17 @@ struct RootView: View {
     var body: some View {
         presented
         #if DEBUG
-        .task(id: model.shell.reach) { if ScreenModel.demoState != nil, model.shell.reach == .ready { router.showScreen = true } }
+        .task {
+            // The demo screen opens once the demo Mac is reachable (after the app lock opens), and a moment after
+            // that: presented as the root appears, the cover has no window to show in yet.
+            guard ScreenModel.demoState != nil else { return }
+            for _ in 0..<50 {
+                if model.shell.reach == .ready { break }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            try? await Task.sleep(for: .seconds(1))
+            if model.shell.reach == .ready { router.showScreen = true }
+        }
         #endif
         .onChange(of: lock.isUnlocked) { _, unlocked in
             // Tear presentations down deterministically when the app locks.

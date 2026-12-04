@@ -24,7 +24,19 @@ struct MenuPanelView: View {
     @Environment(\.openSettings) private var openSettings
     /// Kept across openings of the panel. Nothing switches it but a click (and a
     /// pairing code to type): what needs you now sits above the tabs instead.
-    @AppStorage(PanelTab.storageKey) private var tab = PanelTab.thisMac
+    @AppStorage(PanelTab.storageKey) private var savedTab = PanelTab.thisMac
+    /// Snapshot runs (`PanelSnapshots`) draw the tab they ask for, never the one this Mac's own panel last showed,
+    /// and never change what it remembers.
+    private let snapshotTab: PanelTab?
+
+    init(snapshotTab: PanelTab? = nil) {
+        self.snapshotTab = snapshotTab
+    }
+
+    private var tab: PanelTab {
+        get { snapshotTab ?? savedTab }
+        nonmutating set { if snapshotTab == nil { savedTab = newValue } }
+    }
 
     var body: some View {
         Group {
@@ -47,7 +59,7 @@ struct MenuPanelView: View {
             AskingRows()
             // Someone seeing this screen is never behind a tab.
             ScreenViewerRows()
-            PanelTabPicker(tab: $tab, remoteCount: remoteCount,
+            PanelTabPicker(tab: Binding(get: { tab }, set: { tab = $0 }), remoteCount: remoteCount,
                            remoteAttention: session.remoteShellEnabled && shell.listenerError != nil)
             ScrollView {
                 VStack(spacing: 12) {

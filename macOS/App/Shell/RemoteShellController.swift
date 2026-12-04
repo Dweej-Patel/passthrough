@@ -1590,7 +1590,10 @@ final class RemoteShellController: ObservableObject {
 
     /// Puts the controller into a synthetic state for snapshots.
     func debugApply(phones: [ShellPhone], sessions: [ShellSessionInfo], history: [ShellHistoryEntry], iroh: IrohStatus,
-                    screenViewers: [ScreenViewer] = [], screenSharingOn: Bool? = nil) {
+                    screenViewers: [ScreenViewer] = [], screenSharingOn: Bool? = nil,
+                    screenPasses: [ReceivedScreenPass] = [], reachableComputers: [ReachableComputer] = []) {
+        self.screenPasses = screenPasses
+        self.reachableComputers = reachableComputers
         self.phones = phones
         self.sessions = sessions
         self.history = history
