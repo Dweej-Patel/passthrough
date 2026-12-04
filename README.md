@@ -1,23 +1,23 @@
 <h1 align="center">Passthrough</h1>
 
-<p align="center"><b>Your phone, working for your Mac.</b><br>
-Internet over the cable, a Mac that stays awake while you're gone, its shell from anywhere, and a VPN with a kill switch.<br>
-For iPhone and Android, and an iPad through your iPhone. A Windows PC can be a host too. No accounts, no Passthrough server.</p>
+<p align="center"><b>Your phone, working for your computers.</b><br>
+Internet over the cable, a Mac that stays awake while you're gone, its shell and screen from anywhere, and a VPN with a kill switch.<br>
+For iPhone, iPad and Android, with Macs and Windows PCs as hosts that can also reach each other. No accounts, no Passthrough server.</p>
 
 <p align="center">Free and open source. If it saved your day (or your data plan), <a href="https://buymeacoffee.com/dwepat">buy me a coffee</a> ☕</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/images/iphone-mac-light.png">
-    <img src="docs/images/iphone-mac-dark.png" width="250" alt="The iPhone app's Mac tab: the Mac staying awake with 3 hours 10 minutes left, a shell asking a question, and switches for Internet through this iPhone, Keep Mac awake and VPN">
+    <img src="docs/images/iphone-mac-dark.png" width="250" alt="The iPhone app's Mac tab: the Mac staying awake with 3 hours 10 minutes left, Claude asking a question in a shell, and the switches for Internet through this iPhone, Keep Mac awake and VPN, then Screen and Share with another computer">
   </picture>
   &nbsp;
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/images/mac-panel-light.png">
-    <img src="docs/images/mac-panel-dark.png" width="290" alt="The Mac's menu-bar panel: online through the iPhone with the VPN on, three switches with their status, and the route and live speeds below">
+    <img src="docs/images/mac-panel-dark.png" width="290" alt="The Mac's menu-bar panel on its This Mac tab: online through the iPhone with the VPN on, the three switches, and the route, live speeds and top apps below">
   </picture>
   &nbsp;
-  <img src="docs/images/iphone-activity.png" width="250" alt="The Activity tab: shells finished, questions answered and connection drops, the Mac's battery as a line, and a timeline of what happened">
+  <img src="docs/images/iphone-screen.png" width="250" alt="The Mac's screen on the iPhone, with Done, the display and gesture menus at the top and a row of keys (esc, tab, Control, Option, Command, fn, arrows) at the bottom">
 </p>
 
 ## What it does
@@ -26,40 +26,70 @@ For iPhone and Android, and an iPad through your iPhone. A Windows PC can be a h
 |---|---|
 | **Internet through your phone** | Plug in and the Mac goes online through the phone's own connection: no hotspot, nothing to configure. An optional wireless link carries the same traffic when you unplug. [More](docs/GUIDE.md#how-it-works) |
 | **A Mac that stays awake** | Lid closed is fine. It still sleeps at your battery limit or when it runs hot, and the phone shows how long it has left. [More](docs/GUIDE.md#keep-mac-awake) |
-| **Its shell, from anywhere** | A real terminal on your Mac from the phone: on the same Wi-Fi, over Tailscale, or from anywhere through a built-in end-to-end encrypted connection. Sessions survive disconnects and are recorded, and a session can be open in a terminal window on the Mac and on the phone at once. On iPhone and iPad you can also see and control the screen. [More](docs/GUIDE.md#remote-shell) |
+| **Its shell, from anywhere** | A real terminal on your Mac or PC from the phone: on the same Wi-Fi, over Tailscale, or from anywhere through a built-in end-to-end encrypted connection. Sessions survive disconnects and are recorded, can be open on the Mac and the phone at once, and say when Claude is working, done or needs you. On the iPhone, touch and hold a shell to peek at it, rename it, and paste a picture into one. [More](docs/GUIDE.md#remote-shell) |
+| **Its screen, too** | See and control the Mac from an iPhone or iPad: a smooth H.264/HEVC stream, any of its displays, Mission Control and desktop gestures, and the phone as the Mac's microphone and speaker. A PC's screen comes over Windows' own Remote Desktop, in a window on your Mac (on iPhone and iPad it's still behind a developer setting). [More](docs/GUIDE.md#screen) |
 | **An iPad online through your iPhone** | On the iPhone's Personal Hotspot, the iPad's traffic leaves from the iPhone's own connection through Passthrough, not as hotspot data. Pair them by scanning a code the iPad shows. On the Mac's cable the iPad is a remote for the shell and the screen. [More](docs/GUIDE.md#ipad) |
 | **A VPN on top** | WireGuard or OpenVPN (NordVPN built in) with a kill switch, over the phone's connection or any other network. [More](docs/GUIDE.md#vpn-layer) |
-| **A Windows PC as a host** | Pair a PC with a code typed into its tray flyout, turn on Remote access, and the phone opens PowerShell, Command Prompt, WSL or Git Bash on it from anywhere. Its screen goes over Windows' own Remote Desktop. Internet through the phone, the VPN layer and keep-awake are Mac only for now. [More](docs/GUIDE.md#windows) |
-| **Your computers, shared** | From the phone, let one of your computers use another without the phone: a Mac sees another Mac's screen or a PC's in a window, and a PC opens a Mac's shell or screen. You choose what it may do, confirm with Face ID, and can take it back later. [More](docs/GUIDE.md#sharing-a-computer-with-another-computer) |
+| **A Windows PC as a host** | Pair a PC with a code typed into its tray flyout, turn on Remote access, and the phone opens PowerShell, Command Prompt, WSL or Git Bash on it from anywhere; a Mac you share it with can see its screen too. Internet through the phone, the VPN layer and keep-awake are Mac only for now. [More](docs/GUIDE.md#windows) |
+| **Your computers, together** | From the phone, let one of your computers use another without the phone: a Mac sees another Mac's screen or a PC's in a window, and a PC opens a Mac's shell or screen. Between two of them the clipboard is shared (text, pictures, files) and files dropped on the window land on the other one; a Mac's screen window also has macros for the keys your own Mac keeps for itself, and can send your microphone to the other Mac. You choose what each may do, confirm with Face ID, and can take it back later. [More](docs/GUIDE.md#sharing-a-computer-with-another-computer) |
 
 ## Your Mac from the phone
 
-The phone apps open on your Mac: three switches, **Internet through this phone**, **Keep Mac awake** and **VPN**, its battery and how long it stays awake, and any shell waiting on you. A switch that can't turn on right now says why, with the fix.
+The phone apps open on your computer: three switches, **Internet through this phone**, **Keep Mac awake** and **VPN**, its battery and how long it stays awake, and any shell waiting on you. A switch that can't turn on right now says why, with the fix. With more than one Mac or PC paired, switch between them at the top.
 
 <p align="center">
-  <img src="docs/images/iphone-vpn-off.png" width="250" alt="Turning the VPN off from the phone asks first and names what changes">
+  <img src="docs/images/iphone-shells.png" width="250" alt="The Shells tab: the Mac connected through the relay, Claude needing an answer, a running zsh and a finished build, with See and control the screen and Session history below">
   &nbsp;
-  <img src="docs/images/android-mac.png" width="250" alt="The same Mac tab on Android">
+  <img src="docs/images/iphone-activity.png" width="250" alt="The Activity tab: shells finished, questions answered and connection drops, the Mac's battery as a line, and a timeline of what happened">
+  &nbsp;
+  <img src="docs/images/android-mac.png" width="250" alt="The Mac tab on Android: Claude asking, the Mac connected from anywhere, the three switches and its shells">
 </p>
 
-* **Needs you**: when a shell goes quiet on a question, like Claude asking to make an edit, the phone shows it and opens the terminal right there.
+* **Needs you**: when a shell goes quiet on a question, like Claude asking to make an edit, the phone shows it and opens the terminal right there. With your own push key in the build, the iPhone gets a notification too.
+* **Shells**: every session on the Mac, with what each is doing. Open one, start a new one, or look back at the recorded history.
+* **Screen**: pick any of the Mac's displays, scroll, pinch, swipe between desktops, type with a real keyboard bar, and lock the Mac or hide its display while you're in.
 * **Activity**: a timeline of what happened on the Mac, from the VPN reconnecting to a long-running shell finishing, with its battery as a line.
 * **Without opening the app** (iPhone): turning Keep awake on starts a Live Activity that counts down the Mac's awake time in the Dynamic Island and on the Lock Screen; a widget, Control Center buttons and Shortcuts cover the rest.
 
+<p align="center"><img src="docs/images/iphone-vpn-off.png" width="250" alt="Turning the VPN off from the phone asks first and names what changes"></p>
+
 ## On the Mac
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/mac-panel-remote-light.png">
+    <img src="docs/images/mac-panel-remote-dark.png" width="290" alt="The menu-bar panel's Remote tab: the iPhone viewing this screen with Stop, who can reach this Mac, one shell running, and Your computers: a PC and another Mac whose screens this Mac can open">
+  </picture>
+</p>
 <p align="center">
   <img src="docs/images/mac-notice-notch.png" width="380" alt="A notice growing out of the notch: VPN turned off by iPhone, kill switch off too, with Turn back on">
   &nbsp;
   <img src="docs/images/mac-notice-capsule.png" width="380" alt="The same kind of notice as a capsule under the menu bar on a screen without a notch">
 </p>
 <p align="center">
-  <img src="docs/images/mac-menubar.png" width="560" alt="The menu-bar icon's states: the phone alone, online, with a cup while awake and a lock while the VPN is on, an amber dot when a shell needs you, and an amber phone when something is wrong">
+  <img src="docs/images/mac-menubar.png" width="560" alt="The menu-bar icon's states: the phone alone, online, with a cup while awake and a lock while the VPN is on, a red display while someone views the screen, an amber dot when a shell needs you, and an amber phone when something is wrong">
 </p>
 
-A menu-bar app with the same three switches; one that can't turn on says why and offers the fix. When the phone changes something, a notice grows out of the notch (or drops in under the menu bar on screens without one), and anything that lowers protection stays until someone at the Mac sees it. The icon says it all at a glance: online, awake, VPN on, a shell waiting on you, or something wrong. On first launch it asks what you want the phone to do and only asks for permissions when each one is first needed.
+A menu-bar app in two tabs. **This Mac** has the same three switches (one that can't turn on says why and offers the fix) and the details: the route, speeds and top apps. **Remote** shows who can reach the Mac, what phones and computers have open on it right now, and **Your computers**: the other Macs and PCs whose screens this one can open in a window, with a shared clipboard. Anyone viewing the screen always shows above the tabs, with **Stop**.
+
+When the phone changes something, a notice grows out of the notch (or drops in under the menu bar on screens without one), and anything that lowers protection stays until someone at the Mac sees it. The icon says it all at a glance: online, awake, VPN on, someone viewing the screen, a shell waiting on you, or something wrong. On first launch it asks what you want the phone to do and only asks for permissions when each one is first needed.
 
 <p align="center"><img src="docs/images/mac-welcome.png" width="680" alt="First run: What should your phone do for this Mac? Four choices and what each one needs, now or later"></p>
+
+## On Windows
+
+<p align="center">
+  <img src="docs/images/windows-flyout-this-pc.png" width="346" alt="Passthrough's tray flyout on Windows, This PC tab: the PC is reachable by two phones, with the Stay awake on mains power switch">
+  &nbsp;
+  <img src="docs/images/windows-flyout-remote.png" width="346" alt="Passthrough's tray flyout on Windows, Remote tab: two phones and one computer can reach this PC, nobody is on it now, and under Your computers a MacBook Pro with Screen and New shell buttons">
+</p>
+<p align="center">
+  <img src="docs/images/windows-settings-remote-access.png" width="420" alt="Passthrough settings on Windows, Remote access page: the switch to use this PC's shell from your phones, the shells offered, the screen through Remote Desktop, and each paired phone with its Screen and Share boxes">
+  &nbsp;
+  <img src="docs/images/windows-settings-computers.png" width="420" alt="Passthrough settings on Windows, Computers with access page: a MacBook Pro that a phone gave access, with Turn off screen and Revoke, and the switch to share the clipboard with computers viewing this screen">
+</p>
+
+A tray app and a background service. Plug a phone in to pair it (an Android phone through adb), then turn on **Remote access**: paired phones open the PC's shells from anywhere, running as you and never elevated, and a Mac you share the PC with can see its screen. The flyout's **Remote** tab lists your computers: the PC opens a Mac's shell in Windows Terminal and a Mac's screen in its own window, with real full screen, a shared clipboard and file drops. Settings lists each phone and each computer with access, with **Stop** and **Revoke…**. [More](docs/GUIDE.md#windows)
 
 ## Safe by design
 

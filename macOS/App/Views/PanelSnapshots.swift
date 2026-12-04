@@ -37,15 +37,34 @@ enum PanelSnapshots {
             session.vpnLayer.debugApply(profile: true)
             configure(session)
             for scheme in [ColorScheme.dark, .light] {
-                let view = MenuPanelView().environmentObject(session).environmentObject(session.vpnLayer).environmentObject(session.keepAwake).environmentObject(session.shell)
+                let view = MenuPanelView(snapshotTab: .thisMac).environmentObject(session).environmentObject(session.vpnLayer).environmentObject(session.keepAwake).environmentObject(session.shell)
                     .background(Color(nsColor: .windowBackgroundColor))
                 capture(view, width: 356, scheme: scheme, to: directory, name: "\(name)-\(scheme == .dark ? "dark" : "light")")
             }
         }
+        renderRemoteTab(to: directory)
         renderShellSettings(to: directory)
         renderNotices(to: directory)
         renderWelcome(to: directory)
         renderMenuBarIcons(to: directory)
+    }
+
+    /// The panel's Remote tab with something in each section: phones with access, a session from a phone, someone
+    /// viewing the screen, and the computers this Mac can reach (another Mac's screen pass and a PC).
+    @MainActor
+    private static func renderRemoteTab(to directory: String) {
+        let phone = DeviceStatus(deviceName: "My iPhone", radio: "5G", battery: 0.82, hosting: "background")
+        let session = SessionCoordinator()
+        session.vpnLayer.debugApply(profile: true)
+        session.debugApply(phase: .connected, device: true, status: phone, traffic: true)
+        session.keepAwake.debugApply(on: true)
+        applyShell(session, .ready, computers: true)
+        for scheme in [ColorScheme.dark, .light] {
+            let view = MenuPanelView(snapshotTab: .remote).environmentObject(session).environmentObject(session.vpnLayer)
+                .environmentObject(session.keepAwake).environmentObject(session.shell)
+                .background(Color(nsColor: .windowBackgroundColor))
+            capture(view, width: 356, scheme: scheme, to: directory, name: "16-remote-\(scheme == .dark ? "dark" : "light")")
+        }
     }
 
     @MainActor
@@ -170,7 +189,7 @@ enum PanelSnapshots {
     }
 
     @MainActor
-    static func applyShell(_ session: SessionCoordinator, _ state: ShellState, asking: Bool = false) {
+    static func applyShell(_ session: SessionCoordinator, _ state: ShellState, asking: Bool = false, computers: Bool = false) {
         session.remoteShellEnabled = state != .off
         let now = Date().timeIntervalSince1970
         let phones = state == .ready ? [
@@ -191,8 +210,19 @@ enum PanelSnapshots {
             iroh = .init(state: .running, endpointID: "k5x7q2m9a1b3c4d5", homeRelay: "https://use1-1.relay.n0.iroh.iroh.link./", paths: ["p1": .direct])
         }
         let viewers = state == .ready ? [RemoteShellController.ScreenViewer(phoneID: "p1", label: "My iPhone", connections: 1)] : []
+        // Made-up computers: a Mac whose screen a phone passed to this one, and a PC that let it in.
+        func credential(_ id: String, _ name: String, kind: String) -> ShellCredential {
+            ShellCredential(macID: id, macName: name, certSHA256: String(repeating: "0", count: 64), shellKey: Data(count: 32),
+                            phoneID: "c-\(id)", port: 4433, addresses: [], hostKind: kind)
+        }
+        let passes = computers ? [ReceivedScreenPass(credential: credential("m2", "Mac Studio", kind: HostInfo.kindMac), from: "My iPhone",
+                                                     receivedAt: Date().addingTimeInterval(-86_400))] : []
+        let pcs = computers ? [ReachableComputer(credential: credential("w1", "Desktop PC", kind: HostInfo.kindWindows),
+                                                 scopes: [Computers.scopeShell, Computers.scopeScreen], from: "My iPhone", fromPhoneID: "p1",
+                                                 receivedAt: Date().addingTimeInterval(-3_600))] : []
         session.shell.debugApply(phones: phones, sessions: sessions, history: history, iroh: iroh,
-                                 screenViewers: viewers, screenSharingOn: state == .off ? nil : state == .ready)
+                                 screenViewers: viewers, screenSharingOn: state == .off ? nil : state == .ready,
+                                 screenPasses: passes, reachableComputers: pcs)
     }
 
     /// Draws `view` through AppKit (so real controls render, unlike `ImageRenderer`) to a PNG.
