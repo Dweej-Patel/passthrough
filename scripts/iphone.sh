@@ -13,13 +13,11 @@ Verbs
   devices             The iPhones and iPads this Mac can reach (no simulators).
   doctor              Xcode, signing, the engine, and a connected, unlocked device.
   build               Builds the Passthrough scheme (Debug, as you install it) into build/dd-ios.
-  install [--device ID|NAME] [--pc-screen|--no-pc-screen] [--no-build] [--force]
+  install [--device ID|NAME] [--no-build] [--force]
                       Builds, installs on the device and opens the app. With one device
                       it's used; with several, name one. Pairings and keys stay.
-                      --pc-screen turns a PC's screen on (-PTWindowsScreen YES) and
-                      --no-pc-screen turns it off; the app keeps it, also when opened
-                      from the home screen. Without either it stays as it was.
-  update [--pull] [--device …] [--pc-screen|--no-pc-screen] [--force] [--no-engine]
+                      A PC's screen is in every build with the Remote Desktop engine.
+  update [--pull] [--device …] [--force] [--no-engine]
                       --pull runs git pull --ff-only first; then as install.
   remove --device ID|NAME [--yes]
                       Deletes the app from the device, with its saved keys and pairings.
@@ -44,8 +42,8 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY_RUN=1 ;;
     --yes|-y) YES=1 ;;
     --device) [ $# -ge 2 ] || die "--device needs a UDID or a name (see ./passthrough iphone devices)"; DEVICE_ARG="$2"; shift ;;
-    --pc-screen) PC_SCREEN=1 ;;
-    --no-pc-screen) PC_SCREEN=off ;;
+    # A PC's screen no longer has a switch: accepted, so older commands still work.
+    --pc-screen|--no-pc-screen) PC_SCREEN=1 ;;
     --pull) PULL=1 ;;
     --no-build) NO_BUILD=1 ;;
     --no-engine) NO_ENGINE=1 ;;
@@ -216,15 +214,8 @@ do_install() {
   check_phone_route
   step "Installing on $name"
   run xcrun devicectl device install app --device "$udid" "$BUILT_APP"
-  if [ "$PC_SCREEN" = 1 ]; then
-    run xcrun devicectl device process launch --device "$udid" --terminate-existing "$(bundle_id)" -- -PTWindowsScreen YES
-    info "A PC's screen is on and stays on, also when the app is opened from the home screen (--no-pc-screen turns it off)."
-  elif [ "$PC_SCREEN" = off ]; then
-    run xcrun devicectl device process launch --device "$udid" --terminate-existing "$(bundle_id)" -- -PTWindowsScreen NO
-    info "A PC's screen is off on this device (--pc-screen turns it on)."
-  else
-    run xcrun devicectl device process launch --device "$udid" --terminate-existing "$(bundle_id)"
-  fi
+  run xcrun devicectl device process launch --device "$udid" --terminate-existing "$(bundle_id)"
+  if [ "$PC_SCREEN" = 1 ]; then info "--pc-screen isn't needed any more: a PC's screen is in every build with the Remote Desktop engine."; fi
   if [ "$DRY_RUN" = 1 ]; then done_ok "Dry run finished; nothing was changed."; return; fi
   done_ok "Installed on $name. The first time, tap the power button; iOS asks once to add the VPN configuration."
   info "Install the Mac app from the same commit too: ./passthrough mac update"
