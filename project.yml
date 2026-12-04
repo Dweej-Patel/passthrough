@@ -231,6 +231,8 @@ targets:
           - "Home/HotspotModel.swift"
           - "Home/HotspotCard.swift"
           - "Home/PairWithPhoneSheet.swift"
+          # No notifications in Remote: store users have no Mac that could send them.
+          - "Shell/PushRegistrar.swift"
       - path: iOS/Shared
       # Remote's own icon.
       - path: iOS/Remote/App
@@ -249,7 +251,6 @@ targets:
       - package: SwiftTerm
         product: SwiftTerm
       - target: PassthroughRemoteWidgets
-      - target: PassthroughRemoteNotifications
     info:
       path: iOS/Remote/App/Info.plist
       properties:
@@ -278,10 +279,8 @@ targets:
     entitlements:
       path: iOS/Remote/App/PassthroughRemote.entitlements
       properties:
-        # No networkextension: Remote has no tunnel.
-        com.apple.security.application-groups: [group.$(PASSTHROUGH_ID).remote, group.$(PASSTHROUGH_ID).remote.widget, group.$(PASSTHROUGH_ID).remote.push]
-        aps-environment: development
-        com.apple.developer.usernotifications.time-sensitive: true
+        # No networkextension: Remote has no tunnel. No push: it has no notifications.
+        com.apple.security.application-groups: [group.$(PASSTHROUGH_ID).remote, group.$(PASSTHROUGH_ID).remote.widget]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PASSTHROUGH_ID).remote
@@ -320,34 +319,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PASSTHROUGH_ID).remote.widgets
         PRODUCT_NAME: PassthroughRemoteWidgets
-        TARGETED_DEVICE_FAMILY: "1,2"
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PT_REMOTE
-
-  PassthroughRemoteNotifications:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: iOS/Notifications
-        excludes: ["Info.plist", "*.entitlements"]
-    dependencies:
-      - package: PassthroughCore
-        product: PassthroughCore
-    info:
-      path: iOS/Remote/Notifications/Info.plist
-      properties:
-        PassthroughID: $(PASSTHROUGH_ID).remote
-        CFBundleDisplayName: PT Remote Notifications
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.usernotifications.service
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
-    entitlements:
-      path: iOS/Remote/Notifications/PassthroughRemoteNotifications.entitlements
-      properties:
-        com.apple.security.application-groups: [group.$(PASSTHROUGH_ID).remote.push]
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(PASSTHROUGH_ID).remote.notifications
-        PRODUCT_NAME: PassthroughRemoteNotifications
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PT_REMOTE
 

@@ -154,11 +154,21 @@ these steps as written and check each one before building.
   items, link scheme and icon keep its data apart from Passthrough's. A
   computer keeps one pairing per device, though: use one of the two apps on a
   given device with a given computer (docs/APP_STORE.md).
+  It has no notifications (store users have no Mac that could send them).
   `./passthrough iphone install --remote` installs it; CI builds it and checks
   the binary with `scripts/check-remote-app.sh`. Settings ▸ Acknowledgements
   (both apps) lists the open-source licences. docs/APP_STORE.md has the steps
   left for the account holder and the review notes; docs/PRIVACY.md is its
   privacy policy.
+
+* **A pairing a computer no longer accepts says so on the phone.** A Mac
+  that holds a different pairing for an iPhone or iPad than the one the app
+  proves (as when Passthrough and Passthrough Remote on one device pair with
+  the same Mac) now tells the app before hanging up (`error`
+  `pairing_replaced`), and the app shows why under that computer, with a
+  Forget button and how to pair again. A dropped or failed connection never
+  shows it. The Mac's "could not prove it is paired" message names the same
+  cause. Pairing itself is unchanged; Windows doesn't send the reason yet.
 
 * **Phones say what they offer, and versions only need to be new enough.** A
   phone's `welcome` now lists `offers` (`internet`, `remote`). The Mac never

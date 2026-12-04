@@ -54,6 +54,8 @@ public final class ControlServer: @unchecked Sendable {
     private let socksPort: UInt16
     /// Listed in every `welcome` (`PassthroughProtocol.Offer`).
     private let offers: [String]
+    /// Where a computer that says it holds a different pairing is noted for the app to show (`PairingTrouble`).
+    private let trouble: PairingTrouble?
     fileprivate let queue = DispatchQueue(label: "\(PassthroughProtocol.identifier).control")
     private var listeners: [NWListener] = []
     private var peers: [ObjectIdentifier: Peer] = [:]
@@ -67,6 +69,7 @@ public final class ControlServer: @unchecked Sendable {
     public init(port: UInt16 = PassthroughProtocol.defaultControlPort,
                 socksPort: UInt16,
                 offers: [String] = PassthroughProtocol.Offer.full,
+                trouble: PairingTrouble? = nil,
                 registry: PairingRegistry,
                 counter: ByteCounter,
                 unauthenticatedTimeout: TimeInterval = PassthroughProtocol.unauthenticatedTimeout,
@@ -75,6 +78,7 @@ public final class ControlServer: @unchecked Sendable {
         self.port = port
         self.socksPort = socksPort
         self.offers = offers
+        self.trouble = trouble
         self.registry = registry
         self.counter = counter
         self.unauthenticatedTimeout = unauthenticatedTimeout
@@ -146,6 +150,8 @@ public final class ControlServer: @unchecked Sendable {
         onClientsChanged?(authenticatedMacs())
     }
 
+    fileprivate func pairingTaken(_ clientID: String) { trouble?.clear(clientID) }
+
     fileprivate func clientsChanged() {
         onClientsChanged?(authenticatedMacs())
     }
@@ -183,6 +189,7 @@ public final class ControlServer: @unchecked Sendable {
             // Mac's fresh nonce and only says something to whoever holds K.
             if let key = registry.pairingKey(clientID: id) {
                 reply.paired = true
+                peer.provedPairing = true
                 reply.proof = ControlAuth.phoneProof(key: key, clientID: id, macNonce: macNonce, phoneNonce: phoneNonce).base64EncodedString()
             } else {
                 reply.paired = false
@@ -280,6 +287,16 @@ public final class ControlServer: @unchecked Sendable {
             return [reply]
         case ControlEnvelope.ping:
             return [ControlEnvelope(t: ControlEnvelope.pong)]
+        case ControlEnvelope.error:
+            // The computer holds a different pairing for this device than the one
+            // this phone just proved (`pairingReplaced`): noted for the app to show.
+            // Only that word from the computer counts, never a connection that
+            // just ended; it changes nothing about the pairing.
+            if message.reason == ControlEnvelope.pairingReplaced, peer.provedPairing, peer.mac == nil, let hello = peer.hello {
+                ptLog(.warning, "\(hello.name) holds a different pairing for this device: forget it on both sides and pair again")
+                trouble?.note(hello.clientID)
+            }
+            return []
         default:
             return []
         }
@@ -364,6 +381,8 @@ private final class Peer: @unchecked Sendable {
     private(set) var isRejected = false
     /// Wrong pairing codes sent on this connection.
     var wrongCodes = 0
+    /// The welcome carried this phone's proof of the pairing.
+    var provedPairing = false
     /// What the Mac's hello said carries this connection ("usb" or "wireless").
     var via: String?
 
@@ -402,6 +421,7 @@ private final class Peer: @unchecked Sendable {
             mac = ConnectedMac(id: id, name: name, since: Date(), wireless: via.map { $0 == "wireless" },
                                kind: server.clientKind(id), hostKind: server.hostKind(id))
             ptLog(.info, "\(name) connected")
+            server.pairingTaken(id)
             server.clientsChanged()
         }
     }

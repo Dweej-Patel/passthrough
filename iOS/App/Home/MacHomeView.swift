@@ -125,6 +125,7 @@ struct MacHomeView: View {
     private var narrowLayout: some View {
         VStack(spacing: 14) {
             hero
+            if let troubled { PTSurface { PairingTroubleNote(client: troubled) } }
             if shell.reach == .ready { needsYou }
             // Passthrough Remote has no Internet row: before pairing there's nothing to switch.
             if paired || !AppEdition.isRemote || links.note != nil { switches }
@@ -151,6 +152,7 @@ struct MacHomeView: View {
                 GridRow { hero.gridCellColumns(2) }
             }
             #endif
+            if let troubled { GridRow { PTSurface { PairingTroubleNote(client: troubled) }.gridCellColumns(2) } }
             if shell.reach == .ready, shell.visibleSessions.contains(where: \.isAsking) {
                 GridRow { VStack(spacing: 10) { needsYou }.gridCellColumns(2) }
             }
@@ -309,6 +311,12 @@ struct MacHomeView: View {
         .sensoryFeedback(.selection, trigger: state?.vpn)
         .sensoryFeedback(.selection, trigger: state?.locked)
         .animation(.easeOut(duration: 0.25), value: shell.controlMisses)
+    }
+
+    /// The computer shown no longer takes this app's pairing, and isn't on the cable now.
+    private var troubled: PairedClient? {
+        guard let macID, model.pairingTrouble.contains(macID), !model.connectedMacIDs.contains(macID) else { return nil }
+        return model.pairedClients.first { $0.id == macID }
     }
 
     /// An iPad's "Internet through iPhone" row heads the card.

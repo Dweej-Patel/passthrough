@@ -9,6 +9,12 @@ which fails if any of that, or the Network Extension entitlement, gets in. Its
 welcome tells computers it doesn't share internet (`offers`,
 protocol/README.md), and it refuses a computer's wireless-link key.
 
+**No notifications.** Remote has no push entitlement, no notification
+extension and no Settings switch for them, and tells each Mac to send none.
+Only a Mac holding the signing team's APNs key could send to it, and the Mac
+download carries none. The widget and Live Activity still show when a shell
+needs you.
+
 **Still linked, never used.** Remote links the same PassthroughCore library as
 Passthrough, so its binary still contains code and words it can't reach: the
 SOCKS5 server, the wireless link (`WirelessDialer`, `WirelessLink`), iPad
@@ -39,12 +45,22 @@ cable on the same port, and Passthrough's VPN extension keeps answering with
 the app closed, so with both installed a computer may reach either. Use one of
 the two on a given device, or pair them with different computers.
 
+When it happens the app whose pairing was replaced says so, under the computer
+on its Mac tab and in Paired computers: the computer no longer accepts this
+app's pairing, with a Forget button and the steps to pair again (forget the
+device on the computer, forget the computer in the app, pair over the cable).
+It shows only when the Mac says so: on a failed proof the Mac sends `error`
+`pairing_replaced` before it hangs up (protocol/README.md), and the phone notes
+it (`PairingTrouble`). A connection that drops or fails never shows it, and
+pairing itself is unchanged. Windows doesn't send it yet, so a PC only shows
+its own "could not prove it is paired" message.
+
 ## What only the account holder can do
 
 1. **Register the identifiers once.** Open the project in Xcode signed in to the
    Passthrough team, choose the PassthroughRemote scheme and build to a device
-   (Xcode registers `…remote`, `…remote.widgets`, `…remote.notifications` and
-   the three `group.…remote*` app groups). Command-line builds can't register
+   (Xcode registers `…remote`, `…remote.widgets` and the two
+   `group.…remote*` app groups). Command-line builds can't register
    new identifiers without an account in Xcode.
 2. **App Store Connect:** create the app record ("Passthrough Remote", bundle ID
    `…remote`) and check the name is free.
@@ -58,15 +74,9 @@ the two on a given device, or pair them with different computers.
    key set, App Store Connect doesn't ask: confirm that answer is right for you
    (it is the account holder's declaration) before the first upload, and change
    the key in project.yml if it isn't.
-6. **Notifications:** decide whether Remote ships them. Only a Mac holding an
-   APNs key of the team that signed Remote can send to it, and the Mac download
-   carries no key, so people who get both apps from the store and the download
-   can turn notices on and never receive one. Either give them a sender, or
-   take the push entitlement, the notification extension and the Settings
-   switch out of Remote before submitting.
-7. **Archive with the Remote Desktop engine built** (`scripts/build-freerdp.sh`),
+6. **Archive with the Remote Desktop engine built** (`scripts/build-freerdp.sh`),
    or Remote ships without a PC's screen.
-8. **TestFlight** internal first, then external for a Beta App Review read,
+7. **TestFlight** internal first, then external for a Beta App Review read,
    then submit.
 
 ## Review notes (paste into App Review Information)

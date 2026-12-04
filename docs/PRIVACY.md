@@ -30,11 +30,7 @@ device's clipboard when you paste. A paired computer also sees this device's
 name, battery level and kind of network connection. Saved sign-ins are sent
 only to the computer they are for.
 
-**Notifications.** If you turn them on, a Mac that is set up to send them can
-notify you (for example "a shell needs you") through Apple's push notification
-service. For that the app gives that Mac this device's push token and a key it
-made for that Mac; the Mac encrypts each notice with it, so Apple carries the
-notice without being able to read it.
+**Notifications.** The app sends none and asks for no notification permission.
 
 **Microphone and local network.** The microphone is used only while you turn it
 on in a Mac's screen view, to send your voice to that Mac. The local network is

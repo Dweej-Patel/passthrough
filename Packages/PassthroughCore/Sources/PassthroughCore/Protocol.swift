@@ -121,6 +121,12 @@ public struct ControlEnvelope: Codable, Equatable, Sendable {
     /// from older phones and Android, which offer everything.
     public var offers: [String]?
 
+    /// error, from a computer: the phone proved a pairing in its welcome that
+    /// isn't the one the computer holds for that device (another app on the
+    /// device paired with the computer since). Said just before it hangs up,
+    /// so the phone can tell its user; older computers just hang up.
+    public static let pairingReplaced = "pairing_replaced"
+
     /// Whether a phone's `offers` include `offer`; a phone that sends no list offers everything.
     public func phoneOffers(_ offer: String) -> Bool { offers.map { $0.contains(offer) } ?? true }
     /// The longest `grantID` (UTF-8 bytes) a phone echoes.

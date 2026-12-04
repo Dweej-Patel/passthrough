@@ -48,6 +48,18 @@ final class AppModel: ObservableObject {
         let all = registry.clients
         pairedClients = all.filter { !$0.isIPad }
         pairedIPads = all.filter(\.isIPad)
+        refreshPairingTrouble()
+    }
+
+    /// Paired computers that no longer take this app's pairing (`PairingTrouble`):
+    /// the screens say so, and how to pair again.
+    @Published private(set) var pairingTrouble: Set<String> = []
+    private let trouble = PairingTrouble(defaults: AppModel.groupDefaults)
+
+    /// The service notes it, perhaps from the extension: read on each tick.
+    private func refreshPairingTrouble() {
+        let now = trouble.clientIDs
+        if now != pairingTrouble { pairingTrouble = now }
     }
 
     /// The Macs paired with this device.
@@ -265,6 +277,7 @@ final class AppModel: ObservableObject {
 
     private func tick() async {
         refreshDeviceFacts()
+        refreshPairingTrouble()
         logTick += 1
         if logTick % 2 == 0 { refreshLog() }
         if let pairingCode, pairingCode.expiry <= Date() { self.pairingCode = nil }
@@ -340,12 +353,14 @@ final class AppModel: ObservableObject {
     #endif
 
     func revoke(_ client: PairedClient) {
+        trouble.clear(client.id)
         registry.revoke(clientID: client.id)
         shell.forget(macID: client.id)
         reloadClients()
     }
 
     func revokeAll() {
+        trouble.clearAll()
         registry.revokeAll()
         shell.forgetAll()
         reloadClients()

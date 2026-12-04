@@ -169,7 +169,9 @@ private struct RemoteShellSettings: View {
             } header: {
                 Text("Connect from")
             }
+            #if !PT_REMOTE
             NotificationSettings(shell: shell, words: words)
+            #endif
             Section {
                 ForEach(shellMacs, id: \.id) { mac in
                     ManualShellAddressRow(shell: shell, macID: mac.id, macName: mac.name, symbol: listWords([mac.id]).symbol)
@@ -211,6 +213,7 @@ private extension SettingsView {
     #endif
 }
 
+#if !PT_REMOTE
 /// Notices from Macs when a shell needs you or finishes (`PushRegistrar`).
 private struct NotificationSettings: View {
     @ObservedObject var shell: ShellModel
@@ -247,6 +250,7 @@ private struct NotificationSettings: View {
         shell.macs.first { $0.macID == shell.selectedMacID }?.macName ?? shell.words.name
     }
 }
+#endif
 
 /// "Hide shell and Screen from screenshots and recordings" (`CaptureProtection`).
 private struct CaptureProtectionSettings: View {

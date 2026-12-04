@@ -654,6 +654,7 @@ final class PairingTests: XCTestCase {
 
 final class ControlServerTests: XCTestCase {
     private var defaults: UserDefaults!
+    private var trouble: PairingTrouble!
     private var registry: PairingRegistry!
     private var server: ControlServer!
     private var port: UInt16 = 0
@@ -672,7 +673,8 @@ final class ControlServerTests: XCTestCase {
         let counter = ByteCounter()
         counter.addRx(100)
         port = freePort()
-        server = ControlServer(port: port, socksPort: 7890, offers: offers, registry: registry, counter: counter,
+        trouble = PairingTrouble(defaults: defaults)
+        server = ControlServer(port: port, socksPort: 7890, offers: offers, trouble: trouble, registry: registry, counter: counter,
                                unauthenticatedTimeout: unauthenticatedTimeout, cableSilenceLimit: cableSilenceLimit) {
             DeviceStatus(deviceName: "Test iPhone", radio: "5G", hosting: "test", internetFrom: "Upstream iPhone")
         }
@@ -867,6 +869,41 @@ final class ControlServerTests: XCTestCase {
         XCTAssertEqual(welcome.offers, ["remote"])
         XCTAssertFalse(welcome.phoneOffers(PassthroughProtocol.Offer.internet))
         XCTAssertTrue(ControlEnvelope(t: "welcome").phoneOffers(PassthroughProtocol.Offer.internet), "no list: a full app")
+    }
+
+    /// A computer that says it holds a different pairing is noted for the app,
+    /// and cleared once it proves a pairing. A connection that just ends never is.
+    func testOnlyAComputerSayingItsPairingWasReplacedIsNoted() throws {
+        try start()
+        let token = paired()
+        var replaced = ControlEnvelope(t: "error"); replaced.reason = "pairing_replaced"
+
+        // Dropped after the welcome: a failed connection, not a replaced pairing.
+        let dropped = TestClient(port: port)
+        _ = try hello(dropped)
+        dropped.close()
+        // Said by a computer this phone holds no pairing for: nothing was proved to it.
+        let stranger = TestClient(port: port)
+        _ = try hello(stranger, clientID: "mac2")
+        try send(replaced, on: stranger)
+        _ = try sync(stranger)
+        XCTAssertTrue(trouble.clientIDs.isEmpty)
+
+        let other = TestClient(port: port)
+        _ = try hello(other)
+        try send(replaced, on: other)
+        _ = try sync(other)
+        XCTAssertEqual(trouble.clientIDs, ["mac1"])
+
+        let client = TestClient(port: port)
+        let (welcome, macNonce) = try hello(client)
+        try auth(client, token: token, welcome: welcome, macNonce: macNonce)
+        XCTAssertEqual(try receive(client).t, "status")
+        XCTAssertTrue(trouble.clientIDs.isEmpty, "proved again: nothing to say")
+        // Said after proving: ignored.
+        try send(replaced, on: client)
+        _ = try sync(client)
+        XCTAssertTrue(trouble.clientIDs.isEmpty)
     }
 
     /// Passthrough Remote keeps no wireless-link key, even from a Mac that proved its pairing.

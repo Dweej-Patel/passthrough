@@ -67,7 +67,7 @@ public final class PassthroughService: @unchecked Sendable {
         let socks = SOCKS5Server(configuration: config, authenticator: authenticator)
         socks.onEgressChange = { [weak self] egress in self?.onEgressChange?(egress) }
         let provider = statusProvider
-        let control = ControlServer(port: options.controlPort, socksPort: options.socksPort, offers: options.offers, registry: registry,
+        let control = ControlServer(port: options.controlPort, socksPort: options.socksPort, offers: options.offers, trouble: .group, registry: registry,
                                     counter: socks.counter) { [weak socks] in
             var status = provider()
             status.ipv6 = socks?.egressSupportsIPv6
@@ -98,7 +98,7 @@ public final class PassthroughService: @unchecked Sendable {
     /// Passthrough Remote: the control channel alone, on the fallback counter
     /// (it never moves a byte for a computer).
     private func startControlOnly() throws {
-        let control = ControlServer(port: options.controlPort, socksPort: options.socksPort, offers: options.offers,
+        let control = ControlServer(port: options.controlPort, socksPort: options.socksPort, offers: options.offers, trouble: .group,
                                     registry: registry, counter: fallbackCounter, statusProvider: statusProvider)
         control.onClientsChanged = { [weak self] macs in self?.onClientsChanged?(macs) }
         try control.start()

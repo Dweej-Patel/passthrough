@@ -450,6 +450,7 @@ struct MacsCard: View {
                             .accessibilityLabel("More for \(client.name)")
                         }
                         .frame(minHeight: 44)
+                        if !live, model.pairingTrouble.contains(client.id) { PairingTroubleNote(client: client) }
                     }
                 }
             }
@@ -469,5 +470,33 @@ struct MacsCard: View {
     private func lastSeen(_ client: PairedClient) -> String {
         guard let seen = client.lastSeen else { return "Paired \(client.pairedAt.formatted(.relative(presentation: .named)))" }
         return "Last seen \(seen.formatted(.relative(presentation: .named)))"
+    }
+}
+
+/// A paired computer no longer takes this app's pairing (`PairingTrouble`):
+/// why, and how to pair again. Forgetting it here is the app's half.
+struct PairingTroubleNote: View {
+    @EnvironmentObject private var model: AppModel
+    let client: PairedClient
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text(PairingTrouble.note(computer: client.name, device: ThisDevice.name)).fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .font(.footnote)
+            .foregroundStyle(PTColor.attentionText)
+            Text(PairingTrouble.fix(computer: client.name, device: ThisDevice.name))
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(role: .destructive) { model.revoke(client) } label: { Label("Forget \(client.name) here", systemImage: "trash") }
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .frame(minHeight: 44)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

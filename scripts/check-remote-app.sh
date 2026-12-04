@@ -11,11 +11,11 @@ APP="${1:?usage: $0 <PassthroughRemote.app>}"
 fail=0
 bad() { echo "::error::Passthrough Remote: $*"; fail=1; }
 
-# Only the widgets and the notification service: no packet tunnel.
+# Only the widgets: no packet tunnel, and no notification service (Remote has no notifications).
 for ext in "$APP"/PlugIns/*.appex; do
   [ -e "$ext" ] || continue
   case "$(basename "$ext")" in
-    PassthroughRemoteWidgets.appex|PassthroughRemoteNotifications.appex) ;;
+    PassthroughRemoteWidgets.appex) ;;
     *) bad "unexpected extension $(basename "$ext")" ;;
   esac
 done
@@ -35,7 +35,7 @@ for b in "${bins[@]}"; do
   strings -a "$b" >> "$found"
   if otool -L "$b" | grep -q NetworkExtension; then bad "$(basename "$b") links NetworkExtension"; fi
 done
-for needle in TunnelController ExtensionHost HotspotModel IPadScannerSheet PairWithPhoneSheet NETunnelProviderManager NEVPNErrorDomain \
+for needle in TunnelController ExtensionHost HotspotModel IPadScannerSheet PairWithPhoneSheet NETunnelProviderManager NEVPNErrorDomain PushRegistrar registerForRemoteNotifications \
               "Internet through this" "Turn on the cable link" "Scan an iPad" "Online through this" "VPN extension" \
               "Start the proxy" "never stops sharing" "over its hotspot" "over its Personal Hotspot" "Stop sharing to change"; do
   if grep -qF "$needle" "$found"; then bad "a binary contains \"$needle\""; fi
@@ -54,6 +54,7 @@ for ent in "$(dirname "$0")"/../iOS/Remote/*/*.entitlements; do
   if grep -qiE 'networkextension|networking\.vpn|HotspotConfiguration|wifi-info|multipath' "$ent"; then
     bad "$(basename "$ent") asks for a network capability"
   fi
+  if grep -qE 'aps-environment|usernotifications' "$ent"; then bad "$(basename "$ent") asks for notifications"; fi
 done
 
 [ "$fail" = 0 ] && echo "Passthrough Remote leaves internet sharing out."

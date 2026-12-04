@@ -151,7 +151,12 @@ final class ControlClientAuthTests: XCTestCase {
             phone.send(try welcome(to: phone.receive(), paired: true, proofKey: proofKey))
             wait(for: [ended], timeout: 5)
             offerSecrets(client)
-            XCTAssertNil(phone.receive(timeout: 0.5), "no auth, link or shell key")
+            // Only the reason, which holds no secret: the app whose pairing was replaced shows it.
+            let why = phone.receive(timeout: 0.5)
+            XCTAssertEqual(why?.t, "error")
+            XCTAssertEqual(why?.reason, "pairing_replaced")
+            XCTAssertNil(why?.proof)
+            XCTAssertNil(phone.receive(timeout: 0.7), "no auth, link or shell key")
             XCTAssertFalse(events.get().contains { if case .welcomed = $0 { return true } else { return false } }, "not offered pairing either")
         }
     }
