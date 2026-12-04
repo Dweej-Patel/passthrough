@@ -199,11 +199,11 @@ final class MacSessionPolicyTests: XCTestCase {
     func testShellChannelBackoff() {
         var backoff = ShellChannelBackoff()
         let delays = (0..<6).map { _ in backoff.failed() }
-        XCTAssertEqual(delays.map(\.delay), [10, 20, 40, 80, 120, 120])
+        XCTAssertEqual(delays.map(\.delay), [1, 2, 3, 5, 5, 5])
         XCTAssertEqual(delays.map(\.log), [true, false, false, false, false, false])
         backoff.succeeded()
         let next = backoff.failed()
-        XCTAssertEqual(next.delay, 10)
+        XCTAssertEqual(next.delay, 1)
         XCTAssertTrue(next.log)
     }
 }

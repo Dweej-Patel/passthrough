@@ -963,11 +963,9 @@ final class SessionCoordinator: ObservableObject {
                 if !forTunnel, !phase.isConnected { phase = .error(refused.localizedDescription) }
             }
             if !forTunnel {
-                // Only open for the shell: try again later, backing off while the phone keeps refusing.
-                // An unpaired iPad is waiting for someone to show its code: look
-                // again every few seconds rather than backing off to minutes.
-                let retry = device.kind == .iPad && PairingSlots.lookup(for: device, in: tokens) == nil
-                    ? (delay: 5.0, log: shellControlBackoff.failures == 0) : shellControlBackoff.failed()
+                // Only open for the shell: try again in a few seconds (`ShellChannelBackoff`),
+                // so a phone whose app is opened to pair shows its code promptly.
+                let retry = shellControlBackoff.failed()
                 if retry.log { ptLog(.warning, "shell: control channel to the \(phoneKindName) closed: \(why); retrying in the background") }
                 shellControlRetryAt = Date().addingTimeInterval(retry.delay)
                 if phase == .pairingRequired { phase = .error("Lost the \(phoneKindName) while pairing: \(why)") }

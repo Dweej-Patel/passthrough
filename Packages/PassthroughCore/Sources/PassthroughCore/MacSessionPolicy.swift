@@ -170,8 +170,10 @@ public struct ShellGrantLedger: Equatable, Sendable {
 }
 
 /// Reopening a control channel kept only for the shell when the phone keeps
-/// refusing it (its app not running): 10 s, doubling to at most 120 s, and
-/// one log line per streak of failures.
+/// refusing or closing it (its app not open yet, the cable just plugged in,
+/// or the user about to pair): 1, 2 and 3 s, then every 5 s, and one log line
+/// per streak of failures. A refused connect over the cable costs next to nothing, and a
+/// longer wait is what a user opening the app to pair sits through.
 public struct ShellChannelBackoff: Equatable, Sendable {
     public private(set) var failures = 0
 
@@ -180,8 +182,7 @@ public struct ShellChannelBackoff: Equatable, Sendable {
     /// Records a failure; returns how long to wait and whether to log it.
     public mutating func failed() -> (delay: TimeInterval, log: Bool) {
         failures += 1
-        let delay = min(120, 10 * pow(2, Double(min(failures - 1, 4))))
-        return (delay, failures == 1)
+        return (Double(min(failures, 3) + (failures > 3 ? 2 : 0)), failures == 1)
     }
 
     /// The phone answered; the next failure starts a new streak.
