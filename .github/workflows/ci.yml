@@ -8,6 +8,8 @@ on:
     branches: [main, dev]
   pull_request:
     branches: [main, dev]
+  # Runs every job, whatever changed.
+  workflow_dispatch:
 
 # Superseded PR pushes are cancelled; every push to main/dev gets its own result.
 concurrency:
@@ -22,8 +24,65 @@ env:
   XCODE_APP: /Applications/Xcode_26.3.app
 
 jobs:
+  # Which jobs this change needs. Markdown and docs/ need none; a change to this file needs all of them. Skipped
+  # jobs show as skipped, and no ruleset requires these checks, so a skip never blocks a merge.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.pick.outputs.core }}
+      apple: ${{ steps.pick.outputs.apple }}
+      windows: ${{ steps.pick.outputs.windows }}
+      android: ${{ steps.pick.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          all=""
+          if [ "$EVENT" = pull_request ]; then
+            base="$(git rev-parse HEAD^1)"   # the PR's merge commit: its first parent is the target branch
+          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
+            && { git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch -q --depth=1 origin "$BEFORE"; }; then
+            base="$BEFORE"
+          else
+            all=1                            # run by hand, a new branch, or a history we can't diff against
+          fi
+          files=""
+          [ -n "$all" ] || files="$(git diff --name-only "$base" HEAD)"
+          printf '%s\n' "$files" | sed 's/^/changed: /'
+          needs() {
+            [ -n "$all" ] && return 0
+            local f p
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              case "$f" in .github/workflows/ci.yml) return 0 ;; *.md) continue ;; esac
+              for p in "$@"; do
+                # shellcheck disable=SC2254 # $p is a glob on purpose
+                case "$f" in $p) return 0 ;; esac
+              done
+            done <<< "$files"
+            return 1
+          }
+          pick() { if needs "${@:2}"; then echo "$1=true"; else echo "$1=false"; fi; }
+          {
+            pick core    'Packages/*' 'protocol/*' 'windows/*' 'global.json' 'Vendor/*'
+            pick apple   'Packages/*' 'iOS/*' 'macOS/*' 'Config/*' 'project.yml' 'Vendor/*'
+            pick windows 'windows/*' 'protocol/*' 'global.json' 'scripts/*windows*'
+            pick android 'android/*' 'protocol/*'
+          } | tee -a "$GITHUB_OUTPUT"
+
   core-tests:
     name: PassthroughCore and Windows Core tests
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -47,6 +106,8 @@ jobs:
 
   apple-builds:
     name: Mac and iOS apps build
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -92,6 +153,8 @@ jobs:
 
   windows:
     name: Windows tests and app build
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -127,6 +190,8 @@ jobs:
 
   android:
     name: Android tests, lint and build
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
