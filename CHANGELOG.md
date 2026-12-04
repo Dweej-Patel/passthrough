@@ -34,8 +34,8 @@ the **Before you rebuild** notes first. The Mac and phone apps update together.
   the PC's host name. The firewall rule lets in the local subnet and the
   private and Tailscale ranges only.
 * **Windows: the PC's screen, through Remote Desktop.** The Mac shows it in
-  a window once a phone shares the PC with it. On the iPhone and iPad it is
-  still behind a developer switch (docs/GUIDE.md, *A PC's screen*). Settings ▸ Remote access ▸ *Screen* sets it up
+  a window once a phone shares the PC with it, and the iPhone and iPad show it
+  in their screen view (docs/GUIDE.md, *A PC's screen*). Settings ▸ Remote access ▸ *Screen* sets it up
   behind one administrator prompt. If Remote Desktop was off, Passthrough turns
   it on blocked from the network (its own firewall rules, which a block makes
   win over any allow rule), with Network Level Authentication required. If you
@@ -144,6 +144,13 @@ these steps as written and check each one before building.
    shell needs me* on the iPhone, and click *Send Test Notification*.
 
 ### Added
+
+* **iPhone and iPad: a PC's screen, in normal builds.** It's no longer behind
+  the developer switch (`-PTWindowsScreen`, `./passthrough iphone install
+  --pc-screen`): a Release build with the Remote Desktop engine shows it, as
+  the Mac's PC Screen window does. A build without the engine says the PC's
+  screen isn't in this build; the shell works. `--pc-screen` is still
+  accepted and does nothing.
 
 * **Mac: macros for another Mac's screen.** A Mac screen window has a
   *Macros* menu at the top, with any macro you pin as its own button: keys this
@@ -265,9 +272,9 @@ these steps as written and check each one before building.
   The Remote Desktop engine runs in a sandboxed helper inside the app
   (`macOS/ScreenEngine`), never in the app; it needs Remote shell on on the
   Mac.
-* **A PC's screen on the iPhone and iPad, behind a developer switch.** Not in
-  normal builds yet: a DEBUG build with the engine built in, launched with
-  `-PTWindowsScreen YES`. It signs in with the Windows password (remembered
+* **A PC's screen on the iPhone and iPad.** First behind a developer switch,
+  now in normal builds (see *iPhone and iPad: a PC's screen, in normal
+  builds* above). It signs in with the Windows password (remembered
   behind Face ID if you choose), with a Windows menu, the Windows key and
   Windows' three-finger swipes, and the desktop takes the device's shape.
 * **The iPhone and iPad app knows a PC from a Mac.** A paired PC shows as a
@@ -453,12 +460,6 @@ these steps as written and check each one before building.
   the phone on cellular offered only 192.0.0.x and its IPv6 addresses and
   stayed on the relay with both the Mac and the PC.
   Android had the same gap and has the same fix.
-
-* **A PC's screen on the iPhone stays on.** The developer switch
-  (`-PTWindowsScreen YES`, what `./passthrough iphone install --pc-screen`
-  passes) is saved, so the app keeps a PC's screen after it's closed and
-  opened from the home screen; `--no-pc-screen` turns it off. With the switch
-  off, a PC's Screen row says so instead of "isn't in this version yet".
 
 * **Sharing a computer with a PC says what to do on the PC.** When the PC
   can't take the access because no one is signed in or Passthrough isn't open
