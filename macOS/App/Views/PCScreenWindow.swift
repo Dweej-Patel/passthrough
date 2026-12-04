@@ -92,17 +92,20 @@ struct PCScreenWindow: View {
         }
         .overlay(alignment: .top) {
             // Said once, when the picture first shows: what being here does at the PC.
-            if model.showsLockedNote {
-                Text("\(model.name)'s own screen is locked while you're here, and stays locked when you leave.")
-                    .font(.callout)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.top, 10)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-            } else if model.phase == .live, let status = model.clipStatus {
-                // What clipboard sync is doing, once the note above has gone.
-                ClipStatusBadge(status: status)
+            VStack(spacing: 0) {
+                if model.showsLockedNote {
+                    Text("\(model.name)'s own screen is locked while you're here, and stays locked when you leave.")
+                        .font(.callout)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.top, 10)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                }
+                // What clipboard sync is doing (under the note while that shows: its first answer comes then).
+                if model.phase == .live, let status = model.clipStatus {
+                    ClipStatusBadge(status: status)
+                }
             }
         }
         .animation(.easeInOut(duration: 0.25), value: model.showsLockedNote)
@@ -381,6 +384,8 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
     /// The sync session now, to tell whether it's still the one that started a while ago.
     private var clipSession: UUID?
     private var clipStatusClear: DispatchWorkItem?
+    /// The wait before sync is asked for again: let go of when sync pauses or is turned off, so only one runs.
+    private var clipRetry: DispatchWorkItem?
     private var noteTask: Task<Void, Never>?
 
     var isLive: Bool { phase == .live }
@@ -717,7 +722,10 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
         let wasLive = phase == .live
         phase = .live
         // Beside the picture, on a connection of its own: the PC syncs only with a computer it is showing its screen to.
-        if !wasLive { startClipSync() }
+        if !wasLive {
+            clipTries = 0   // a new view: one that gave up before asks afresh
+            startClipSync()
+        }
         subtitle = switch path {
         case .relay?: "Keys go to \(name) · through a relay"
         case .direct?: "Keys go to \(name) · direct"
@@ -881,6 +889,8 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
     }
 
     func sendClipboard() {
+        // Sync has it there already; pasting it as text would come back as a copy and replace what this Mac holds.
+        guard !clipActive else { return showClipStatus("The clipboard is already shared with \(name): paste there with ⌘V.", timed: 4) }
         guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty, let engine else { return NSSound.beep() }
         engine.paste(text) { ok in
             if !ok { DispatchQueue.main.async { NSSound.beep() } }
@@ -888,6 +898,7 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
     }
 
     func copyFromPC() {
+        guard !clipActive else { return showClipStatus("The clipboard is already shared with \(name): copy there with ⌘C.", timed: 4) }
         guard let engine else { return }
         // The PC's copy window and its answer's wait (RDPClipboard's 2 s and 3 s, in the helper), and a moment.
         copyUntil = ProcessInfo.processInfo.systemUptime + 6
@@ -929,6 +940,8 @@ extension PCScreenModel {
     /// Ends this connection's sync but keeps the window's viewer and what it received.
     fileprivate func pauseClipSync() {
         dropClipClient()
+        clipRetry?.cancel()
+        clipRetry = nil
         clipViewer?.disconnect()
         clipActive = false
         clipSession = nil
@@ -986,12 +999,15 @@ extension PCScreenModel {
             // The view's start hadn't reached it yet: ask again shortly.
             case .noScreenView: retryClipSync(after: 1.5, generation: gen)
             case .clipSyncOff: showClipStatus("Clipboard sync is off on \(name). Send Clipboard and Copy from PC still work.", timed: 8)
-            // Passthrough in that Windows account takes a moment to see it is the one being viewed, right after
-            // the sign-in: asked again a few times before saying so.
+            // Passthrough in that Windows account takes a while to start and to see it is the one being viewed, after
+            // a sign-in (longer on a PC that just started): asked again quickly a few times, then said once, then
+            // asked slowly for some minutes, so sync starts by itself when Passthrough does.
             case .clipSyncUnavailable:
-                retryClipSync(after: 3, generation: gen,
-                              givingUp: "\(name) can't sync its clipboard: Passthrough has to be running there, in the Windows account "
-                                + "that gave this Mac access. Send Clipboard and Copy from PC still work.")
+                if clipTries == Self.clipQuickTries {
+                    showClipStatus("\(name) can't sync its clipboard yet: Passthrough has to be running there, in the Windows account "
+                                   + "that gave this Mac access. Send Clipboard and Copy from PC work meanwhile.", timed: 10)
+                }
+                retryClipSync(after: clipTries < Self.clipQuickTries ? 3 : 15, generation: gen, cap: Self.clipSlowTries)
             // Too old to know the request.
             default: showClipStatus("\(name) needs a newer Passthrough to sync the clipboard. Send Clipboard and Copy from PC still work.", timed: 8)
             }
@@ -1012,14 +1028,21 @@ extension PCScreenModel {
         retryClipSync(after: 3, generation: gen)
     }
 
-    private func retryClipSync(after delay: TimeInterval, generation gen: Int, givingUp: String? = nil) {
-        guard clipTries < 5 else {
-            return showClipStatus(givingUp ?? "Clipboard sync with \(name) stopped. Turn Sync Clipboard off and on to try again.", timed: 10)
+    /// Tries in a row before giving up; a PC that says it can't sync yet is asked for longer (about ten minutes).
+    private static let clipQuickTries = 5, clipSlowTries = 40
+
+    private func retryClipSync(after delay: TimeInterval, generation gen: Int, cap: Int = PCScreenModel.clipQuickTries) {
+        guard clipTries < cap else {
+            return showClipStatus("Clipboard sync with \(name) stopped. Turn Sync Clipboard off and on to try again.", timed: 10)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        clipRetry?.cancel()
+        let retry = DispatchWorkItem { [weak self] in
             guard let self, gen == self.generation else { return }
+            self.clipRetry = nil
             self.startClipSync()
         }
+        clipRetry = retry
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: retry)
     }
 
     /// A line at the top of the window: the viewer's (it clears its own), or one of the model's that
@@ -1030,7 +1053,7 @@ extension PCScreenModel {
         clipStatus = status
     }
 
-    private func showClipStatus(_ text: String, timed seconds: TimeInterval) {
+    fileprivate func showClipStatus(_ text: String, timed seconds: TimeInterval) {
         clipStatusClear?.cancel()
         clipStatus = ClipStatus(text)
         let clear = DispatchWorkItem { [weak self] in
