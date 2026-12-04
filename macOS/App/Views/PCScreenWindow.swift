@@ -1,5 +1,6 @@
 import AppKit
 import ClipSync
+import Combine
 import IOSurface
 import IrohTransport
 import LocalAuthentication
@@ -114,6 +115,8 @@ struct PCScreenWindow: View {
         // picture's size) is the whole screen, as in Windows App.
         .modifier(FullScreenToolbarOnHover())
         .focusedSceneValue(\.pcScreen, model)
+        // Observed by the menu bar's Sharp Text, so its check follows the toolbar's.
+        .focusedSceneObject(model)
         .onChange(of: viewPoints) { _, _ in model.viewChanged(pixels: viewPixels, scale: displayScale) }
         // Moved to a display with another scale: the same points are other pixels.
         .onChange(of: displayScale) { _, _ in model.viewChanged(pixels: viewPixels, scale: displayScale) }
@@ -137,7 +140,8 @@ struct PCScreenWindow: View {
                     .help(model.sharpText
                           ? "\(model.name) is drawn at this display's full resolution. Click to go back to the PC's own scale."
                           : "Draw \(model.name) at this display's full resolution, for sharper text. Windows' scale goes up "
-                            + "while you're connected, which some older apps on \(model.name) handle badly.")
+                            + "while you're connected: some older apps on \(model.name) may look stretched, and its taskbar "
+                            + "may look out of place when you're back at \(model.name).")
                     .accessibilityLabel("Sharp Text")
                     .accessibilityValue(model.sharpText ? "On" : "Off")
                 Toggle(isOn: $model.clipSyncOn) { Label("Sync Clipboard", systemImage: "list.clipboard") }
@@ -386,8 +390,23 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
         didSet {
             guard sharpText != oldValue else { return }
             UserDefaults.standard.set(sharpText, forKey: Self.sharpTextKey)
+            NotificationCenter.default.post(name: Self.sharpTextChanged, object: self)
             viewChanged(pixels: view.pixels, scale: view.scale)
         }
+    }
+    /// Sharp Text changed in one window: the other open windows follow it.
+    static let sharpTextChanged = Notification.Name("\(PassthroughProtocol.identifier).pc-screen.sharp-text")
+    private var sharpTextFollower: AnyCancellable?
+
+    init() {
+        sharpTextFollower = NotificationCenter.default.publisher(for: Self.sharpTextChanged)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, note.object as AnyObject? !== self else { return }
+                    self.sharpText = UserDefaults.standard.bool(forKey: Self.sharpTextKey)
+                }
+            }
     }
     /// Sync is running: drops are taken, and the Copy and Send buttons give way to it.
     @Published private(set) var clipActive = false
@@ -736,6 +755,8 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
         if !wasLive {
             clipTries = 0   // a new view: one that gave up before asks afresh
             startClipSync()
+            // Sharp Text or the window's size changed while connecting, when nothing could be asked: asked now.
+            viewChanged(pixels: view.pixels, scale: view.scale)
         }
         subtitle = switch path {
         case .relay?: "Keys go to \(name) · through a relay"
@@ -1121,6 +1142,8 @@ enum PCScreenWindows {
 /// The menu bar's Windows menu: the same keys as the toolbar's, for the PC window in front.
 struct PCScreenCommands: Commands {
     @FocusedValue(\.pcScreen) private var model
+    /// The same model, observed: what it publishes redraws the menu.
+    @FocusedObject private var observed: PCScreenModel?
 
     var body: some Commands {
         CommandMenu("Windows") {
@@ -1137,8 +1160,8 @@ struct PCScreenCommands: Commands {
             }
             .disabled(model?.phase != .live)
             Divider()
-            Toggle("Sharp Text", isOn: Binding(get: { model?.sharpText ?? false }, set: { model?.sharpText = $0 }))
-                .disabled(model == nil)
+            Toggle("Sharp Text", isOn: Binding(get: { observed?.sharpText ?? false }, set: { observed?.sharpText = $0 }))
+                .disabled(observed == nil)
             Button("Forget Saved Sign-In") { model?.forgetSavedLogin() }
                 .disabled(model == nil)
         }

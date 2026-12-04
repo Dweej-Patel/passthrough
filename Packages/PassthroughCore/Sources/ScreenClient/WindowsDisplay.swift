@@ -6,10 +6,12 @@ import PassthroughCore
 /// Pure: the view's pixels, the kind of device, the PC's own display and the
 /// user's two choices in, one `ScreenShape` out.
 ///
-/// Windows' scale factor is never changed: a session at another scale than the
+/// Windows' scale factor is left alone: a session at another scale than the
 /// PC's own monitor leaves the taskbar unlaid and older apps stretched, there
 /// and back at the PC. The session keeps the PC's scale, and text size is how
-/// many pixels are asked for: fewer, shown larger here.
+/// many pixels are asked for: fewer, shown larger here. The one exception is a
+/// Mac window's Sharp Text (`macWindow(sharp: true)`), which the user turns on
+/// knowing that.
 public enum WindowsDisplay {
     /// The Display menu's choice, remembered per computer.
     public enum Shape: String, Sendable, CaseIterable {
@@ -96,18 +98,20 @@ public enum WindowsDisplay {
     /// largest step that fits), so things are the same size, drawn with more pixels each. Windows' scale changes for
     /// the session, which the plain shape never does. On a display at 1x it is the plain shape.
     ///
-    /// Even sides, at least 800 x 600, at most 4096; sharp, also at most `mostPixels`.
+    /// Even sides, at least 800 x 600, at most 4096 a side and `mostPixels` in all.
     public static func macWindow(pixels: CGSize, scale: CGFloat, hostScale: Int = 100, sharp: Bool = false) -> ScreenShape {
         let scale = max(scale, 1)
         let wide = pixels.width / scale * CGFloat(hostScale) / 100, high = pixels.height / scale * CGFloat(hostScale) / 100
         var desktopScale = hostScale
         if sharp {
             let room = min(scale, longestSide / max(wide, high, 1), (mostPixels / max(wide * high, 1)).squareRoot())
-            let step = scales.last { CGFloat($0) <= CGFloat(hostScale) * room + 0.5 } ?? hostScale
+            // Only rounding's slack: a step past `room` would be past a cap.
+            let step = scales.last { CGFloat($0) <= CGFloat(hostScale) * room + 0.001 } ?? hostScale
             desktopScale = max(step, hostScale)
         }
         let factor = CGFloat(desktopScale) / CGFloat(hostScale)
-        let fit = min(1, longestSide / max(wide * factor, high * factor, 1))
+        let fit = min(1, longestSide / max(wide * factor, high * factor, 1),
+                      (mostPixels / max(wide * factor * high * factor, 1)).squareRoot())
         let width = min(max(Int(wide * factor * fit), 800), Int(longestSide)) & ~1
         let height = min(max(Int(high * factor * fit), 600), Int(longestSide)) & ~1
         return ScreenShape(width: width, height: height, desktopScale: desktopScale, deviceScale: deviceScale(for: desktopScale))

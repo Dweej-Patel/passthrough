@@ -179,6 +179,21 @@ final class WindowsDisplayTests: XCTestCase {
         XCTAssertEqual(huge.height % 2, 0)
     }
 
+    /// Just short of room for 200 %: the step below, never one past the pixel cap.
+    func testAMacWindowSharpNeverRoundsPastThePixelCap() {
+        let shape = WindowsDisplay.macWindow(pixels: CGSize(width: 3652, height: 2284), scale: 2, sharp: true)
+        XCTAssertEqual(shape.desktopScale, 175)
+        XCTAssertLessThanOrEqual(shape.width * shape.height, 8_300_000)
+    }
+
+    /// Plain too: a large display at a high PC scale is held to the pixel cap, in the window's proportions.
+    func testAMacWindowPlainIsHeldToThePixelCap() {
+        let shape = WindowsDisplay.macWindow(pixels: CGSize(width: 5120, height: 2880), scale: 2, hostScale: 200)
+        XCTAssertEqual(shape.desktopScale, 200)
+        XCTAssertLessThanOrEqual(shape.width * shape.height, 8_300_000)
+        XCTAssertEqual(Double(shape.width) / Double(shape.height), 16.0 / 9.0, accuracy: 0.01)
+    }
+
     func testAChangeSettlesAndWindowsIsAskedAtMostOnceEveryTwoSeconds() {
         // Never asked: only the settle.
         XCTAssertEqual(WindowsDisplay.wait(now: 100, lastAsked: nil), 1)
