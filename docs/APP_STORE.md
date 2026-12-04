@@ -49,7 +49,9 @@ When it happens the app whose pairing was replaced says so, under the computer
 on its Mac tab and in Paired computers: the computer no longer accepts this
 app's pairing, with a Forget button and the steps to pair again (forget the
 device on the computer, forget the computer in the app, pair over the cable).
-It shows only when the Mac says so: on a failed proof the Mac sends `error`
+The Mac can't prove that message (it holds a different key), so it is only
+ever a notice, taken once per connection, and Forget asks before it removes
+anything. It shows only when the Mac says so: on a failed proof the Mac sends `error`
 `pairing_replaced` before it hangs up (protocol/README.md), and the phone notes
 it (`PairingTrouble`). A connection that drops or fails never shows it, and
 pairing itself is unchanged. Windows doesn't send it yet, so a PC only shows
@@ -66,7 +68,11 @@ its own "could not prove it is paired" message.
    `…remote`) and check the name is free.
 3. **Privacy policy URL:** publish docs/PRIVACY.md (GitHub Pages, or the file's
    GitHub URL) and enter it.
-4. **App Privacy:** "Data not collected".
+4. **App Privacy:** "Data not collected". The app and its widgets carry a privacy
+   manifest (`iOS/Remote/*/PrivacyInfo.xcprivacy`) with the reasons for the
+   system APIs they use (defaults, a file's date, uptime). If the upload is
+   flagged for a bundled library (OpenSSL inside FreeRDP is on Apple's list of
+   SDKs that need their own manifest and signature), that library needs one.
 5. **Export compliance:** the app ships encryption of its own (rustls through
    iroh; OpenSSL through FreeRDP) for its connections. The project sets
    `ITSAppUsesNonExemptEncryption` to false, as Passthrough does, on the view

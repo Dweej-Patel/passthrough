@@ -4,9 +4,10 @@ import Foundation
 /// device than the one it proved (`ControlEnvelope.pairingReplaced`). A
 /// computer keeps one pairing per device, so pairing Passthrough and
 /// Passthrough Remote on one device with one computer replaces the other's.
-/// Only the computer saying so counts: a connection that drops or fails is
-/// never noted. Only a note for the app to show: nothing about pairing reads
-/// it. Kept in the app group's defaults, since the service may run in the
+/// Only that message counts: a connection that drops or fails is never
+/// noted. The computer can't prove the message (it holds another key), so
+/// this is only a note for the app to show: nothing about pairing reads it,
+/// and forgetting a computer from it asks first. Kept in the app group's defaults, since the service may run in the
 /// tunnel extension. Cleared when that computer proves its pairing or pairs again.
 public struct PairingTrouble: Sendable {
     static let key = "PTPairingNotTaken"
@@ -36,7 +37,7 @@ public struct PairingTrouble: Sendable {
 
     /// What the app says under such a computer.
     public static func note(computer: String, device: String) -> String {
-        "\(computer) no longer accepts this app's pairing: another Passthrough app on this \(device) paired with it since, and a computer keeps one pairing for each \(device)."
+        "\(computer) says it no longer accepts this app's pairing: another Passthrough app on this \(device) paired with it since, and a computer keeps one pairing for each \(device)."
     }
 
     /// How to get the pairing back.

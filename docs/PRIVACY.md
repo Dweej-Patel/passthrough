@@ -10,11 +10,14 @@ https://github.com/Dweej-Patel/passthrough).
 **We collect nothing.** The app has no accounts, analytics, advertising or crash
 reporting of ours, and sends nothing to any server we run. We don't run one.
 
-**What stays on your device.** Pairings, the keys your computers gave it, and
-the sign-ins you choose to save for a computer's screen (a Mac account or a
-Windows account, name and password) are kept in this device's keychain,
-protected by its passcode and, if you turn it on, Face ID. Shell history you
-open is kept on your computer, not on this device.
+**What stays on your device.** The keys your computers gave it, and the
+sign-ins you choose to save for a computer's screen (a Mac account or a
+Windows account, name and password), are kept in this device's keychain,
+protected by its passcode and, if you turn it on, Face ID. The list of
+computers you paired (their names and when they were last seen), your settings
+and a short diagnostic log of connection events are kept in the app's own
+storage. The log never leaves the device unless you copy it yourself from
+Settings. Shell history you open is kept on your computer, not on this device.
 
 **What goes over the network, and to whom.** Your device talks directly to your
 own computers. When they aren't on the same network, the connection is helped

@@ -889,11 +889,26 @@ final class ControlServerTests: XCTestCase {
         _ = try sync(stranger)
         XCTAssertTrue(trouble.clientIDs.isEmpty)
 
+        // An iPad that says so shows its own notice: nothing here.
+        let pad = try XCTUnwrap(registry.prepareClient(id: "pad1", name: "iPad", kind: .ipad, certificateSHA256: "aa", linkKey: Data(count: 32)))
+        XCTAssertTrue(registry.commit(pad))
+        let iPad = TestClient(port: port)
+        _ = try hello(iPad, clientID: "pad1")
+        try send(replaced, on: iPad)
+
         let other = TestClient(port: port)
         _ = try hello(other)
         try send(replaced, on: other)
-        _ = try sync(other)
+        let deadline = Date().addingTimeInterval(5)
+        while trouble.clientIDs.isEmpty, Date() < deadline { usleep(20_000) }
         XCTAssertEqual(trouble.clientIDs, ["mac1"])
+        // Taken once: that connection is done, and hears nothing more.
+        XCTAssertEqual(trouble.clientIDs, ["mac1"], "not the iPad")
+        trouble.clear("mac1")
+        try send(replaced, on: other)
+        usleep(300_000)
+        XCTAssertTrue(trouble.clientIDs.isEmpty)
+        trouble.note("mac1")
 
         let client = TestClient(port: port)
         let (welcome, macNonce) = try hello(client)

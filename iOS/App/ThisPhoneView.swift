@@ -478,6 +478,7 @@ struct MacsCard: View {
 struct PairingTroubleNote: View {
     @EnvironmentObject private var model: AppModel
     let client: PairedClient
+    @State private var asking = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -491,11 +492,17 @@ struct PairingTroubleNote: View {
             Text(PairingTrouble.fix(computer: client.name, device: ThisDevice.name))
                 .font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(role: .destructive) { model.revoke(client) } label: { Label("Forget \(client.name) here", systemImage: "trash") }
+            Button(role: .destructive) { asking = true } label: { Label("Forget \(client.name) here", systemImage: "trash") }
                 .font(.footnote.weight(.semibold))
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .frame(minHeight: 44)
+                // The computer's word isn't proven (`PairingTrouble`): forgetting asks first.
+                .confirmationDialog("Forget \(client.name)?", isPresented: $asking, titleVisibility: .visible) {
+                    Button("Forget \(client.name)", role: .destructive) { model.revoke(client) }
+                } message: {
+                    Text("This app's pairing with it is removed, and its shells and screen stop until you pair again over the cable.")
+                }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

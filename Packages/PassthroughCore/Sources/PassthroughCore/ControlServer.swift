@@ -288,12 +288,18 @@ public final class ControlServer: @unchecked Sendable {
         case ControlEnvelope.ping:
             return [ControlEnvelope(t: ControlEnvelope.pong)]
         case ControlEnvelope.error:
-            // The computer holds a different pairing for this device than the one
-            // this phone just proved (`pairingReplaced`): noted for the app to show.
-            // Only that word from the computer counts, never a connection that
-            // just ended; it changes nothing about the pairing.
-            if message.reason == ControlEnvelope.pairingReplaced, peer.provedPairing, peer.mac == nil, let hello = peer.hello {
-                ptLog(.warning, "\(hello.name) holds a different pairing for this device: forget it on both sides and pair again")
+            // The computer says it holds a different pairing for this device than
+            // the one this phone just proved (`pairingReplaced`): noted for the app
+            // to show. A connection that just ended is never noted. The computer
+            // can't prove it (it holds another key), so anything that knows a
+            // paired computer's ID can say this: it is only ever a note, changes
+            // nothing about the pairing, and is taken once, after which the
+            // connection is done. An iPad says its own on its side.
+            if message.reason == ControlEnvelope.pairingReplaced, peer.provedPairing, peer.mac == nil, let hello = peer.hello,
+               let known = registry.clients.first(where: { $0.id == hello.clientID }) {
+                peer.reject()
+                guard !known.isIPad else { return [] }
+                ptLog(.warning, "\(known.name) says it holds a different pairing for this device: forget it on both sides and pair again")
                 trouble?.note(hello.clientID)
             }
             return []

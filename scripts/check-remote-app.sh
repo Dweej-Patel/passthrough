@@ -12,7 +12,7 @@ fail=0
 bad() { echo "::error::Passthrough Remote: $*"; fail=1; }
 
 # Only the widgets: no packet tunnel, and no notification service (Remote has no notifications).
-for ext in "$APP"/PlugIns/*.appex; do
+for ext in "$APP"/PlugIns/*.appex "$APP"/Extensions/*.appex; do
   [ -e "$ext" ] || continue
   case "$(basename "$ext")" in
     PassthroughRemoteWidgets.appex) ;;
@@ -33,7 +33,13 @@ for ext in "$APP"/PlugIns/*.appex; do
 done
 for b in "${bins[@]}"; do
   strings -a "$b" >> "$found"
-  if otool -L "$b" | grep -q NetworkExtension; then bad "$(basename "$b") links NetworkExtension"; fi
+  linked="$(otool -L "$b")"
+  case "$linked" in *NetworkExtension*) bad "$(basename "$b") links NetworkExtension" ;; esac
+  # A signed build (an archive): what it was really signed with. CI's is unsigned, and prints nothing.
+  signed="$(codesign -d --entitlements - --xml "$b" 2>/dev/null || true)"
+  if printf '%s' "$signed" | grep -qiE 'networkextension|networking\.vpn|HotspotConfiguration|wifi-info|multipath|aps-environment|usernotifications'; then
+    bad "$(basename "$b") is signed with a network or notification capability"
+  fi
 done
 for needle in TunnelController ExtensionHost HotspotModel IPadScannerSheet PairWithPhoneSheet NETunnelProviderManager NEVPNErrorDomain PushRegistrar registerForRemoteNotifications \
               "Internet through this" "Turn on the cable link" "Scan an iPad" "Online through this" "VPN extension" \
@@ -49,8 +55,11 @@ if /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$APP/Info.plist" >/dev
 if /usr/libexec/PlistBuddy -c 'Print :NSBonjourServices' "$APP/Info.plist" 2>/dev/null | grep -q '_passthrough\._tcp'; then
   bad "browses for the wireless link (_passthrough._tcp)"
 fi
+# The reasons for the system APIs it uses, which App Store Connect asks for.
+[ -f "$APP/PrivacyInfo.xcprivacy" ] || bad "no privacy manifest (PrivacyInfo.xcprivacy)"
 # The entitlements as written (CI builds unsigned, so the built app carries none).
 for ent in "$(dirname "$0")"/../iOS/Remote/*/*.entitlements; do
+  [ -f "$ent" ] || { bad "no entitlements files under iOS/Remote to check"; break; }
   if grep -qiE 'networkextension|networking\.vpn|HotspotConfiguration|wifi-info|multipath' "$ent"; then
     bad "$(basename "$ent") asks for a network capability"
   fi

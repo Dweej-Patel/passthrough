@@ -234,7 +234,7 @@ targets:
           # No notifications in Remote: store users have no Mac that could send them.
           - "Shell/PushRegistrar.swift"
       - path: iOS/Shared
-      # Remote's own icon.
+      # Remote's own icon and privacy manifest.
       - path: iOS/Remote/App
         excludes: ["Info.plist", "*.entitlements"]
     dependencies:
@@ -298,6 +298,9 @@ targets:
       - path: iOS/Widgets
         excludes: ["Info.plist", "*.entitlements"]
       - path: iOS/Shared
+      # Its privacy manifest.
+      - path: iOS/Remote/Widgets
+        excludes: ["Info.plist", "*.entitlements"]
     dependencies:
       - package: PassthroughCore
         product: PassthroughCore

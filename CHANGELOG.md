@@ -173,9 +173,9 @@ these steps as written and check each one before building.
 * **Phones say what they offer, and versions only need to be new enough.** A
   phone's `welcome` now lists `offers` (`internet`, `remote`). The Mac never
   routes through a phone that leaves out `internet` (Passthrough Remote, the
-  planned App Store app): it stops a connect waiting on it, doesn't connect it
-  on plug-in or link it for the wireless link, hides the Internet switch, and
-  names it as a remote in the panel. A phone that sends no list (every phone
+  planned App Store app): it stops a connect as soon as the phone says so, doesn't
+  link it for the wireless link, hides the Internet switch while Remote shell
+  is on, and names it as a remote in the panel. A phone that sends no list (every phone
   until now, and Android) offers everything, as before. Each side also has an
   oldest version it still talks to, instead of needing an exact match, so a
   newer phone or computer is let in and the newer side decides
