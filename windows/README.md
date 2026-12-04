@@ -57,6 +57,8 @@ The second command builds one self-contained folder: the tray app, the service, 
 - Its output is `windows/artifacts/Passthrough` unless you pass `-Output` (`scripts/windows.ps1` uses `%LOCALAPPDATA%\PassthroughBuild`). It's about 420 MB, and the script prints the build's name, for example `2026.11.22.1808+bf22927`.
 - It must be self-contained, because the service's account can't use a .NET installed in one user's profile.
 
+To wrap that folder in the downloadable installer, run `scripts/build-windows-installer.ps1 -Version 1.2.3`. It needs Inno Setup 6, which it installs with Chocolatey if Chocolatey is there. The installer, `windows/artifacts/installer/Passthrough-1.2.3-Setup.exe`, does what `scripts/windows.ps1 install`, `update` and `remove` do. What it does, and how releases are made: [docs/RELEASING.md](../docs/RELEASING.md).
+
 Packages come only from nuget.org (`windows/nuget.config`). Each project's versions and content hashes are pinned in its `packages.lock.json`, and CI restores with `--locked-mode`. To change a package:
 1. Edit its version in the `.csproj`.
 2. Run `dotnet restore windows/Passthrough.Windows.sln --force-evaluate`.

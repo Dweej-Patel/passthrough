@@ -341,15 +341,21 @@ targets:
         # The bundled push key's team (PhoneNotifications); DEVELOPMENT_TEAM unless Signing.xcconfig says otherwise.
         PassthroughPushTeamID: $(PASSTHROUGH_PUSH_TEAM_ID)
         CFBundleDisplayName: Passthrough
+        # A release (scripts/release-mac.sh) sets both on the command line.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         LSMinimumSystemVersion: "14.5"
         NSHumanReadableCopyright: ""
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: Passthrough listens for your linked phone on the local network, such as the phone's Personal Hotspot, when it connects wirelessly.
         NSBonjourServices: [_passthrough._tcp, _passthrough-sh._tcp]
+        NSMicrophoneUsageDescription: Passthrough sends your voice to another Mac while you turn the microphone on in its screen window, so dictation there can hear you.
     entitlements:
       path: macOS/App/PassthroughMac.entitlements
       properties:
+        # The hardened runtime's microphone: a Mac screen window's Microphone button.
+        com.apple.security.device.audio-input: true
         # Needed for the data-protection keychain (kSecUseDataProtectionKeychain).
         keychain-access-groups: [$(AppIdentifierPrefix)$(PASSTHROUGH_ID).mac]
     settings:
@@ -388,6 +394,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PASSTHROUGH_ID).helper
         PRODUCT_NAME: PassthroughHelper
+        # Embedded in the app: an archive (scripts/release-mac.sh) installs only the app.
+        SKIP_INSTALL: YES
         ENABLE_HARDENED_RUNTIME: YES
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Vendor/HevSocks5Tunnel/include
         LIBRARY_SEARCH_PATHS: $(SRCROOT)/Vendor/HevSocks5Tunnel/lib
@@ -439,6 +447,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PASSTHROUGH_ID).mac.screen-engine
         PRODUCT_NAME: PassthroughScreenEngine
+        SKIP_INSTALL: YES
         ENABLE_HARDENED_RUNTIME: YES
         ARCHS: arm64
         EXCLUDED_ARCHS: x86_64
@@ -461,6 +470,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PASSTHROUGH_ID).term
         PRODUCT_NAME: passthrough-term
+        SKIP_INSTALL: YES
         ENABLE_HARDENED_RUNTIME: YES
         ARCHS: arm64
         EXCLUDED_ARCHS: x86_64

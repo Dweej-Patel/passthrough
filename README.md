@@ -128,7 +128,9 @@ The Mac and the phones update together: rebuild both from the same commit. There
 
 ## Install
 
-You build it yourself (there are no signed releases yet). One command per platform does it, from the repository's folder:
+**Download, for the computers.** Each published version on the [Releases](../../releases) page has `Passthrough-<version>.dmg` for a Mac (Apple silicon; open it and drag Passthrough to Applications) and `Passthrough-<version>-Setup.exe` for a Windows PC, with their SHA-256 checksums. A downloaded Mac app sends no phone notifications, because the push key is never built into a download. The phone apps aren't downloads yet: build them from the same version's tag, as below. How releases are made: [docs/RELEASING.md](docs/RELEASING.md).
+
+**Or build it yourself.** One command per platform does it, from the repository's folder:
 
 ```sh
 ./passthrough mac doctor            # what's there, what's missing, and the fix for each

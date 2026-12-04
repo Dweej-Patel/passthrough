@@ -72,6 +72,17 @@ jobs:
           -configuration Debug -destination 'generic/platform=macOS'
           -derivedDataPath build/dd -onlyUsePackageVersionsFromResolvedFile
           CODE_SIGNING_ALLOWED=NO build
+      - name: Archive PassthroughMac (Release, unsigned) as an app archive
+        # What scripts/release-mac.sh exports for download: only the app may be installed into the archive (every
+        # embedded target sets SKIP_INSTALL), or it can't be exported with Developer ID.
+        run: |
+          xcodebuild archive -project Passthrough.xcodeproj -scheme PassthroughMac \
+            -configuration Release -destination 'generic/platform=macOS' \
+            -archivePath build/ci.xcarchive -onlyUsePackageVersionsFromResolvedFile \
+            CODE_SIGNING_ALLOWED=NO > build/archive.log 2>&1 || { tail -n 40 build/archive.log; exit 1; }
+          test -d build/ci.xcarchive/Products/Applications/Passthrough.app
+          extra="$(find build/ci.xcarchive/Products -mindepth 1 -maxdepth 1 ! -name Applications)"
+          [ -z "$extra" ] || { echo "::error::The archive installs more than the app: $extra"; exit 1; }
       - name: Build Passthrough (iOS)
         run: >
           xcodebuild -project Passthrough.xcodeproj -scheme Passthrough
@@ -107,6 +118,12 @@ jobs:
       - name: Install, off, on, update and remove the service (the runner is elevated)
         shell: pwsh
         run: ./windows/tests/install-round-trip.ps1 -Build windows/artifacts/Passthrough
+      - name: Build the downloadable installer (unsigned)
+        shell: pwsh
+        run: ./scripts/build-windows-installer.ps1 -Version 0.0.0
+      - name: Install, update and uninstall with the installer (the runner is elevated)
+        shell: pwsh
+        run: ./windows/tests/installer-round-trip.ps1 -Setup windows/artifacts/installer/Passthrough-0.0.0-Setup.exe
 
   android:
     name: Android tests, lint and build
