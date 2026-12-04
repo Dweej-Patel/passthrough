@@ -51,6 +51,22 @@ try {
     Copy-Item (Join-Path $term 'passthrough-term.exe') $Output
     Get-ChildItem $Output -Recurse -Filter *.pdb | Remove-Item
 
+    # Optional (the release workflow): sign every program file that isn't signed yet, before files.json takes their
+    # hashes. PASSTHROUGH_SIGN_PFX is a .pfx code-signing certificate, PASSTHROUGH_SIGN_PASSWORD its password.
+    if ($env:PASSTHROUGH_SIGN_PFX) {
+        $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+        if (-not $signtool) { throw 'PASSTHROUGH_SIGN_PFX is set, but signtool.exe (Windows SDK) is missing.' }
+        $unsigned = @(Get-ChildItem $Output -Recurse -File -Include *.exe, *.dll |
+            Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -eq 'NotSigned' } | ForEach-Object { $_.FullName })
+        for ($i = 0; $i -lt $unsigned.Count; $i += 50) {
+            $batch = $unsigned[$i..([math]::Min($i + 49, $unsigned.Count - 1))]
+            & $signtool.FullName sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /f $env:PASSTHROUGH_SIGN_PFX /p $env:PASSTHROUGH_SIGN_PASSWORD @batch
+            if ($LASTEXITCODE -ne 0) { throw 'Signing failed.' }
+        }
+        Write-Host ('Signed {0} files.' -f $unsigned.Count)
+    }
+
     $full = (Resolve-Path $Output).Path.TrimEnd('\') + '\'
     $files = Get-ChildItem $Output -Recurse -File | Sort-Object FullName | ForEach-Object {
         [ordered]@{
