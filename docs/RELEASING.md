@@ -36,12 +36,13 @@ The Windows installer builds with nothing set up. The Mac download needs Develop
 macOS refuses to open an app from the internet unless it is signed with a **Developer ID Application** certificate and notarized by Apple. That needs a **paid** Apple Developer Program team; a free (Personal Team) account can't make one.
 
 1. **The certificate.** The team's Account Holder creates a *Developer ID Application* certificate (developer.apple.com ▸ Certificates, IDs & Profiles ▸ Certificates ▸ **+**, or Xcode ▸ Settings ▸ Accounts ▸ Manage Certificates).
-2. **An App Store Connect API key** (App Store Connect ▸ Users and Access ▸ Integrations ▸ Team Keys ▸ **+**). The workflow uses it to notarize the app and to let Xcode fetch the Developer ID provisioning profile. The app's keychain entitlement needs that profile.
-   - Give it the **Developer** role and do step 3. Start there; if Xcode can't fetch the Developer ID provisioning profile with it, try **App Manager**.
+2. **An App Store Connect API key** (App Store Connect ▸ Users and Access ▸ Integrations ▸ Team Keys ▸ **+**). The workflow uses it to notarize the app.
+   - Give it the **Developer** role and do steps 3 and 5. A Developer key can't create the Developer ID provisioning profile the app's keychain entitlement needs, so step 5 makes it by hand.
    - Avoid **Admin**. It would let Xcode sign with a cloud-managed certificate (making step 3 optional), but an Admin key can manage the whole App Store Connect account, and it sits in CI.
    - Download the `.p8` (Apple lets you download it only once). Note its Key ID and the Issuer ID shown above the list.
 3. **The certificate as a .p12** (needed unless the key is Admin). Export it from Keychain Access (the certificate with its private key) with a password. With it in the workflow, the disk image itself is signed and notarized too, not only the app inside.
-4. **A bundle ID base for downloads**, such as `com.example.passthrough`, registered to (or available to) the team. See `Config/Identity.xcconfig`. It names things on the Mac only (keychain items, the helper's launchd label), so a phone built with another ID still pairs.
+4. **A bundle ID base for downloads**, such as `com.example.passthrough`, registered to (or available to) the team. See `Config/Identity.xcconfig`. It names things on the Mac only (keychain items, the helper's launchd label), so a phone built with another ID still pairs. Register the App ID `<base>.mac` (Certificates, IDs & Profiles ▸ Identifiers ▸ **+**, no capabilities).
+5. **The Developer ID provisioning profile** (needed unless the key is Admin). Certificates, IDs & Profiles ▸ Profiles ▸ **+** ▸ *Developer ID*, the App ID `<base>.mac`, the certificate from step 1. Download the `.provisionprofile`. It lasts as long as the certificate; make a new one when you renew it.
 
 #### Where the secrets go: the `release` environment
 
@@ -62,6 +63,7 @@ Add the secrets and the variable below under **Settings ▸ Environments ▸ rel
 | `ASC_ISSUER_ID` | secret | The Issuer ID |
 | `DEVELOPER_ID_P12_BASE64` | secret (unless the key is Admin) | `base64 -i DeveloperID.p12 \| pbcopy` |
 | `DEVELOPER_ID_P12_PASSWORD` | secret (with the .p12) | The `.p12`'s password |
+| `DEVELOPER_ID_PROFILE_BASE64` | secret (unless the key is Admin) | `base64 -i Passthrough.provisionprofile \| pbcopy` (step 5) |
 | `PASSTHROUGH_ID` | **variable** | The bundle ID base from step 4 |
 
 **On your own Mac instead of CI:** with the Developer ID certificate in your keychain, store notarization credentials once, then run the script:

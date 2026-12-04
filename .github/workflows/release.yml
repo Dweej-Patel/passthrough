@@ -115,10 +115,17 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          DEVELOPER_ID_PROFILE_BASE64: ${{ secrets.DEVELOPER_ID_PROFILE_BASE64 }}
         run: |
           umask 077
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
           echo "ASC_KEY_PATH=$RUNNER_TEMP/asc.p8" >> "$GITHUB_ENV"
+          # Optional: the app's Developer ID provisioning profile, made by hand. Without it, Xcode creates one, which
+          # an API key may do only with the Admin role.
+          if [ -n "$DEVELOPER_ID_PROFILE_BASE64" ]; then
+            printf '%s' "$DEVELOPER_ID_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/developer-id.provisionprofile"
+            echo "DEVELOPER_ID_PROFILE=$RUNNER_TEMP/developer-id.provisionprofile" >> "$GITHUB_ENV"
+          fi
           # Optional: the Developer ID Application certificate itself, so the disk image is signed too. Without it,
           # Xcode signs the app with a cloud-managed certificate (the API key needs the Admin role for that).
           if [ -n "$DEVELOPER_ID_P12_BASE64" ]; then
@@ -159,7 +166,7 @@ jobs:
       - name: Clean up
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/asc.p8"
+          rm -f "$RUNNER_TEMP/asc.p8" "$RUNNER_TEMP/developer-id.provisionprofile"
           [ -f "$RUNNER_TEMP/release.keychain-db" ] && security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
 
   windows:
