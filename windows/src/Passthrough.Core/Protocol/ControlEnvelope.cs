@@ -68,6 +68,9 @@ public sealed class ControlEnvelope
     [JsonPropertyName("grantID")] public string? GrantID { get; set; }
     /// <summary>hello, shellGrant: what this host is (<c>mac</c>, <c>windows</c>); absent from older Macs.</summary>
     [JsonPropertyName("hostKind")] public string? HostKind { get; set; }
+    /// <summary>welcome: what the phone offers ("internet", "remote"). Absent from older phones and
+    /// Android, which offer everything. A PC never routes through a phone, so it only keeps it.</summary>
+    [JsonPropertyName("offers")] public List<string>? Offers { get; set; }
 
     public ControlEnvelope() { }
     public ControlEnvelope(string t) { T = t; }

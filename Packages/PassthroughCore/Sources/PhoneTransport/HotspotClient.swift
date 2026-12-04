@@ -147,12 +147,17 @@ public final class HotspotClient {
         guard controlDevice?.id == device.id else { return }
         let counters = self.counters
         switch event {
-        case .welcomed(paired: true):
+        case .welcomed(paired: true, sharesInternet: false):
+            // Passthrough Remote on the iPhone: it has no internet to share.
+            ptLog(.warning, "hotspot: the iPhone has Passthrough Remote, which doesn't share its internet")
+            status = HotspotStatus(phase: .refused, phoneName: upstream()?.name, rx: counters.rx, tx: counters.tx,
+                                   message: "\(upstream()?.name ?? "The iPhone") has Passthrough Remote, which doesn't share its internet. Use the full Passthrough app on it.")
+        case .welcomed(paired: true, sharesInternet: true):
             ptLog(.info, "hotspot: \(upstream()?.name ?? "the iPhone") linked")
             status = HotspotStatus(phase: .online, phoneName: status.phoneName ?? upstream()?.name, radio: status.radio,
                                    battery: status.battery, ipv6: status.ipv6, since: status.since ?? Date(),
                                    rx: counters.rx, tx: counters.tx)
-        case .welcomed(paired: false):
+        case .welcomed(paired: false, _):
             ptLog(.warning, "hotspot: the iPhone doesn't know this iPad any more")
             status = HotspotStatus(phase: .refused, phoneName: upstream()?.name, rx: counters.rx, tx: counters.tx,
                                    message: "\(upstream()?.name ?? "The iPhone") no longer knows this iPad. Pair them again.")

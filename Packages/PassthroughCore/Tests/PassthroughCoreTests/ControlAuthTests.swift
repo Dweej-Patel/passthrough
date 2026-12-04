@@ -115,7 +115,7 @@ final class ControlClientAuthTests: XCTestCase {
         defer { phone.close() }
         let welcomed = expectation(description: "welcomed")
         let paired = Locked<Bool?>(nil)
-        let client = client(phone, token: token) { if case .welcomed(let p) = $0 { paired.set(p); welcomed.fulfill() } }
+        let client = client(phone, token: token) { if case .welcomed(let p, _) = $0 { paired.set(p); welcomed.fulfill() } }
         defer { client.close() }
         let hello = phone.receive()
         let w = try welcome(to: hello, paired: true, proofKey: token)
@@ -163,7 +163,7 @@ final class ControlClientAuthTests: XCTestCase {
         defer { phone.close() }
         let welcomed = expectation(description: "welcomed")
         let paired = Locked<Bool?>(nil)
-        let client = client(phone, token: token, guess: true) { if case .welcomed(let p) = $0 { paired.set(p); welcomed.fulfill() } }
+        let client = client(phone, token: token, guess: true) { if case .welcomed(let p, _) = $0 { paired.set(p); welcomed.fulfill() } }
         defer { client.close() }
         phone.send(try welcome(to: phone.receive(), paired: true, proofKey: PairingToken.generate()))
         wait(for: [welcomed], timeout: 5)
@@ -246,9 +246,10 @@ final class ControlClientAuthTests: XCTestCase {
     }
 
     /// Phones from before version 2 refuse the hello without saying their
-    /// version; one that answers with another version is refused too.
+    /// version; one that answers with an older version is refused too. A newer
+    /// phone that refuses this Mac says its version: the Mac is the one to update.
     func testOtherProtocolVersionsAreRefused() throws {
-        for (reply, phoneIsOlder) in [("error", true), ("welcome1", true), ("welcome3", false)] {
+        for (reply, phoneIsOlder) in [("error", true), ("error3", false), ("welcome1", true)] {
             let phone = try FakePhone()
             defer { phone.close() }
             let ended = expectation(description: "ended")
@@ -263,12 +264,32 @@ final class ControlClientAuthTests: XCTestCase {
             var m: ControlEnvelope
             switch reply {
             case "error": m = ControlEnvelope(t: "error"); m.reason = "unsupported_version"
-            default: m = ControlEnvelope(t: "welcome"); m.protocolVersion = reply == "welcome1" ? 1 : 3; m.paired = true
+            case "error3": m = ControlEnvelope(t: "error"); m.reason = "unsupported_version"; m.protocolVersion = 3
+            default: m = ControlEnvelope(t: "welcome"); m.protocolVersion = 1; m.paired = true
             }
             phone.send(m)
             wait(for: [ended], timeout: 5)
             XCTAssertTrue(ControlClient.ControlError.incompatible(kind: "iPhone", phoneIsOlder: phoneIsOlder).localizedDescription
                 .contains(phoneIsOlder ? "on the iPhone" : "on this Mac"))
+        }
+    }
+
+    /// A newer phone is let in (it talks this Mac's version, or refuses it by
+    /// its own minimum), and says whether it shares its internet.
+    func testNewerPhoneIsWelcomedAndSaysWhatItOffers() throws {
+        for offers in [nil, ["internet", "remote"], ["remote"]] as [[String]?] {
+            let phone = try FakePhone()
+            defer { phone.close() }
+            let welcomed = expectation(description: "welcomed")
+            let shares = Locked<Bool?>(nil)
+            let client = client(phone, token: nil) { if case .welcomed(_, let s) = $0 { shares.set(s); welcomed.fulfill() } }
+            defer { client.close() }
+            var w = try welcome(to: phone.receive(), paired: false, proofKey: nil)
+            w.protocolVersion = PassthroughProtocol.version + 1
+            w.offers = offers
+            phone.send(w)
+            wait(for: [welcomed], timeout: 5)
+            XCTAssertEqual(shares.get(), offers?.contains("internet") ?? true, "\(String(describing: offers))")
         }
     }
 
@@ -292,7 +313,7 @@ final class ControlClientAuthTests: XCTestCase {
             // A guess, so the wrong token reads as unpaired rather than ending the channel.
             let client = ControlClient(device: device, port: port, identity: .init(clientID: "mac1", name: "MacBook", token: attempt, tokenIsGuess: true)) { event in
                 switch event {
-                case .welcomed(let p): paired.set(p); welcomed.fulfill()
+                case .welcomed(let p, _): paired.set(p); welcomed.fulfill()
                 case .linked: linked.fulfill()
                 default: break
                 }

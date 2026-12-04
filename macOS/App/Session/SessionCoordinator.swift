@@ -34,6 +34,12 @@ final class SessionCoordinator: ObservableObject {
     @Published private(set) var phoneStatus: DeviceStatus?
     /// An iPad on the cable that isn't paired with this Mac (the panel offers to pair it).
     @Published private(set) var unpairedIPad: PhoneDevice?
+    /// Phones whose welcome left out `internet` (Passthrough Remote, the App
+    /// Store app): attached ones only, so plugging one in again asks again.
+    @Published private(set) var remoteAppDeviceIDs: Set<String> = []
+    /// The current phone has Passthrough Remote: it's this Mac's remote, and
+    /// never carries its internet.
+    var deviceIsRemoteApp: Bool { device.map { remoteAppDeviceIDs.contains($0.id) } ?? false }
     /// The user asked to pair `unpairedIPad`: the Mac holds one control channel
     /// at a time, and a phone that routes always gets it, so it's lent to the
     /// iPad until the iPad is paired and has its shell key.
@@ -438,7 +444,7 @@ final class SessionCoordinator: ObservableObject {
         let reconnect = reconnectAfterIPad
         reconnectAfterIPad = false
         reconsiderDevice()
-        if reconnect, device?.routes == true, !phase.isConnected, !phase.isBusy { connect() }
+        if reconnect, let device, canRoute(device), !phase.isConnected, !phase.isBusy { connect() }
     }
 
     /// The iPad just paired: give it a moment for its shell key, then hand back.
@@ -460,18 +466,25 @@ final class SessionCoordinator: ObservableObject {
         let allowed = directory.devices.filter { connectionMode.allows($0) }
         // A phone that can carry the Mac's internet before an iPad, which only
         // ever pairs (as a remote: shell, screen, switches).
-        let phones = allowed.filter(\.routes)
+        let phones = allowed.filter(canRoute)
         return phones.first { $0.medium == .usb } ?? phones.first ?? allowed.first { $0.medium == .usb }
     }
 
+    /// Whether the Mac may route through `device`: not an iPad, and not a
+    /// phone that said it has Passthrough Remote.
+    private func canRoute(_ device: PhoneDevice) -> Bool { device.routes && !remoteAppDeviceIDs.contains(device.id) }
+
     private func reconsiderDevice() {
+        // A phone unplugged and plugged in again may have the other app by then.
+        let attached = Set(directory.devices.map(\.id))
+        if !remoteAppDeviceIDs.isSubset(of: attached) { remoteAppDeviceIDs.formIntersection(attached) }
         let best = preferredDevice()
         let currentStillFine = device.map { d in directory.devices.contains { $0.id == d.id } && connectionMode.allows(d) } ?? false
         // Keep a working link unless the cable just became available in Automatic,
         // the iPad being paired needs the channel, or the current device is an
         // iPad (which never routes) and a phone that can is here.
         let lendingChanges = pairingIPadID != nil && best?.id != device?.id
-        let phoneOverIPad = device?.routes == false && best?.routes == true
+        let phoneOverIPad = device.map(canRoute) == false && best.map(canRoute) == true
         if currentStillFine, !lendingChanges, !phoneOverIPad, !(device?.medium == .wireless && best?.medium == .usb) { return }
         guard best?.id != device?.id else { return }
         if device != nil { teardown(to: best == nil ? .noDevice : .deviceFound, keepControl: false) }
@@ -481,7 +494,7 @@ final class SessionCoordinator: ObservableObject {
             shellControlRetryAt = .distantPast
             shellControlBackoff.succeeded()
             ensureShellControl()
-            if autoConnect, !suppressAutoConnect, !heldOff, best?.routes == true { beginConnect() }
+            if autoConnect, !suppressAutoConnect, !heldOff, best.map(canRoute) == true { beginConnect() }
         } else {
             phase = .noDevice
         }
@@ -499,8 +512,9 @@ final class SessionCoordinator: ObservableObject {
     /// Over the cable, after pairing: hand the phone what it needs to reach
     /// this Mac wirelessly later (certificate pin and link key).
     private func sendLink() {
-        // An iPad is a remote only: it never carries the Mac's traffic, so it isn't linked.
-        guard let device, device.medium == .usb, device.routes, let control else { return }
+        // An iPad, or a phone with Passthrough Remote, is a remote only: it never
+        // carries the Mac's traffic, so it isn't linked.
+        guard let device, device.medium == .usb, canRoute(device), let control else { return }
         do {
             let identity = try MacIdentity.loadOrCreate(label: Self.identityLabel)
             guard let key = links.key(forSlot: device.pairingSlot) else {
@@ -693,6 +707,10 @@ final class SessionCoordinator: ObservableObject {
             phase = .error("An iPad can't share its internet with this Mac. Plug in your iPhone (or Android phone) instead.")
             return
         }
+        guard canRoute(device) else {
+            phase = .error(Self.remoteAppNote(phoneStatus?.deviceName ?? device.kindName))
+            return
+        }
         // "Register again" is replacing the helper: connect once it is done.
         guard !helperRetryInFlight else {
             connectAfterHelperRetry = true
@@ -775,11 +793,34 @@ final class SessionCoordinator: ObservableObject {
         }
     }
 
+    /// What the panel says of a phone with Passthrough Remote, asked for its internet.
+    static func remoteAppNote(_ name: String) -> String {
+        "\(name) has Passthrough Remote, which doesn't share its internet. It works as this Mac's remote."
+    }
+
+    /// The phone's welcome left out `internet`: remember it, and end a connect
+    /// waiting on this channel without retrying. False when that closed the
+    /// channel (Remote shell is off) or moved to another phone.
+    private func remoteAppFound(_ device: PhoneDevice) -> Bool {
+        if remoteAppDeviceIDs.insert(device.id).inserted {
+            ptLog(.info, "The \(device.kindName) has Passthrough Remote: it doesn't share its internet, so the Mac won't route through it")
+        }
+        guard wantsConnection || tunnelUsesControl else { return true }
+        wantsConnection = false
+        retryTask?.cancel()
+        retrying = false
+        let cgen = controlGeneration
+        teardown(to: .deviceFound)
+        reconsiderDevice()
+        return cgen == controlGeneration && self.device?.id == device.id
+    }
+
     private func handleControl(_ event: ControlClient.Event, control cgen: Int) {
         guard cgen == controlGeneration, let device, device.id == controlDeviceID else { return }
         switch event {
-        case .welcomed(let paired):
+        case .welcomed(let paired, let sharesInternet):
             shellControlBackoff.succeeded()
+            if sharesInternet { remoteAppDeviceIDs.remove(device.id) } else if !remoteAppFound(device) { return }
             // The phone's name and status come only once the channel is
             // authenticated (`status`, right after the proofs or the pairing).
             phoneStatus = nil

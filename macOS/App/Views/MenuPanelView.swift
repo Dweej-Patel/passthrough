@@ -128,7 +128,7 @@ struct MenuPanelView: View {
         case .connected: "Online through \(phoneName)"
         case .connecting: "Connecting to \(phoneName)…"
         case .pairingRequired: "Pair with \(phoneName)"
-        default: "Not using your \(session.phoneKindName)"
+        default: session.deviceIsRemoteApp ? "\(phoneName) · Passthrough Remote" : "Not using your \(session.phoneKindName)"
         }
     }
 
@@ -148,6 +148,11 @@ struct MenuPanelView: View {
             // An iPad never carries the Mac's internet; say which iPhone it uses.
             if session.device?.kind == .iPad, let from = session.phoneStatus?.internetFrom {
                 return "\(phoneName) gets its internet from \(from)"
+            }
+            // Nor does Passthrough Remote: without Remote shell it does nothing here.
+            if session.deviceIsRemoteApp {
+                return session.remoteShellEnabled ? "A remote for this Mac. The Mac uses its own network"
+                                                  : "Turn on Remote shell in Settings to use it as this Mac's remote"
             }
             return vpnOn ? "VPN on, over this Mac's own network" : "This Mac is on its own network"
         }
@@ -204,8 +209,11 @@ struct Switches: View {
     var body: some View {
         PTSurface(padding: 4) {
             VStack(spacing: 0) {
-                internet
-                Divider().padding(.leading, 50)
+                // Passthrough Remote doesn't share its internet: no switch for it.
+                if !session.deviceIsRemoteApp {
+                    internet
+                    Divider().padding(.leading, 50)
+                }
                 awake
                 Divider().padding(.leading, 50)
                 vpn

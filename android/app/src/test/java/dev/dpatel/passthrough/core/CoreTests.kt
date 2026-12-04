@@ -399,10 +399,10 @@ class ControlTests {
         mac.socket.close()
     }
 
-    /** A Mac from before version 2 (token in hello) is refused, with our version so it knows who to update. */
-    @Test fun rejectsOtherProtocolVersions() {
+    /** A Mac older than this phone talks to is refused, with our version so it knows who to update. */
+    @Test fun rejectsOlderProtocolVersions() {
         val token = paired()
-        for (version in listOf(1, 99)) {
+        for (version in listOf(0, 1)) {
             val mac = Mac()
             mac.send(ControlEnvelope(ControlEnvelope.HELLO, protocolVersion = version, clientID = "mac1", token = token))
             val r = mac.receive()
@@ -412,6 +412,18 @@ class ControlTests {
             assertNull("and the connection is closed", mac.receiveOrNull())
         }
         assertTrue(control.connectedMacs.isEmpty())
+    }
+
+    /** A newer Mac is let in: it talks this phone's version, or refuses the phone itself. Android lists no offers (everything). */
+    @Test fun welcomesNewerProtocolVersions() {
+        val mac = Mac()
+        mac.send(ControlEnvelope(ControlEnvelope.HELLO, protocolVersion = PassthroughProtocol.VERSION + 1, clientID = mac.clientID, name = "MacBook",
+            nonce = Base64.getEncoder().encodeToString(mac.nonce)))
+        val r = mac.receive()
+        assertEquals(ControlEnvelope.WELCOME, r.t)
+        assertEquals(PassthroughProtocol.VERSION, r.protocolVersion)
+        assertNull(r.offers)
+        mac.socket.close()
     }
 
     /** Before the Mac proves the pairing nothing privileged is acted on; a wrong proof ends the connection. */

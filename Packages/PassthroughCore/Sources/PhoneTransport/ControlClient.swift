@@ -29,7 +29,9 @@ public final class ControlClient: @unchecked Sendable {
         /// `paired`: the phone proved it holds this Mac's pairing, and the
         /// Mac has proved it back. False: pair first. The phone's name and
         /// status follow as `status` once the channel is authenticated.
-        case welcomed(paired: Bool)
+        /// `sharesInternet`: the phone offers its internet (false from
+        /// Passthrough Remote, which has no SOCKS5 server).
+        case welcomed(paired: Bool, sharesInternet: Bool)
         case paired(token: String)
         case pairingFailed(PairingFailure)
         case status(DeviceStatus, rx: Int64, tx: Int64, active: Int)
@@ -237,9 +239,11 @@ public final class ControlClient: @unchecked Sendable {
     }
 
     private func welcome(_ m: ControlEnvelope) {
+        // A newer phone is let in: it talks this Mac's version, or refuses it
+        // with `unsupported_version` by its own minimum.
         let version = m.protocolVersion ?? 0
-        guard version == PassthroughProtocol.version else {
-            finish(ControlError.incompatible(kind: device.kindName, phoneIsOlder: version < PassthroughProtocol.version))
+        guard version >= PassthroughProtocol.oldestVersion else {
+            finish(ControlError.incompatible(kind: device.kindName, phoneIsOlder: true))
             return
         }
         // Nothing else in a welcome counts: the phone's status comes only after
@@ -266,7 +270,7 @@ public final class ControlClient: @unchecked Sendable {
                 return
             }
         }
-        handler(.welcomed(paired: paired))
+        handler(.welcomed(paired: paired, sharesInternet: m.phoneOffers(PassthroughProtocol.Offer.internet)))
         if !paired, let code = pendingCode {
             pendingCode = nil
             sendPair(code)

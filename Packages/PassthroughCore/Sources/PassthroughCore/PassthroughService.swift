@@ -16,6 +16,8 @@ public final class PassthroughService: @unchecked Sendable {
         public var wireless = false
         /// Let that link use Apple peer-to-peer Wi-Fi, not only a shared network.
         public var peerToPeer = false
+        /// What the phone tells computers it offers (`PassthroughProtocol.Offer`).
+        public var offers = PassthroughProtocol.Offer.full
         public init() {}
     }
 
@@ -58,7 +60,7 @@ public final class PassthroughService: @unchecked Sendable {
         let socks = SOCKS5Server(configuration: config, authenticator: authenticator)
         socks.onEgressChange = { [weak self] egress in self?.onEgressChange?(egress) }
         let provider = statusProvider
-        let control = ControlServer(port: options.controlPort, socksPort: options.socksPort, registry: registry,
+        let control = ControlServer(port: options.controlPort, socksPort: options.socksPort, offers: options.offers, registry: registry,
                                     counter: socks.counter) { [weak socks] in
             var status = provider()
             status.ipv6 = socks?.egressSupportsIPv6

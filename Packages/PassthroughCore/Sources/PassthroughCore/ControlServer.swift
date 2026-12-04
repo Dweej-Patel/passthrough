@@ -52,6 +52,8 @@ public final class ControlServer: @unchecked Sendable {
     private let counter: ByteCounter
     private let statusProvider: @Sendable () -> DeviceStatus
     private let socksPort: UInt16
+    /// Listed in every `welcome` (`PassthroughProtocol.Offer`).
+    private let offers: [String]
     fileprivate let queue = DispatchQueue(label: "\(PassthroughProtocol.identifier).control")
     private var listeners: [NWListener] = []
     private var peers: [ObjectIdentifier: Peer] = [:]
@@ -64,6 +66,7 @@ public final class ControlServer: @unchecked Sendable {
 
     public init(port: UInt16 = PassthroughProtocol.defaultControlPort,
                 socksPort: UInt16,
+                offers: [String] = PassthroughProtocol.Offer.full,
                 registry: PairingRegistry,
                 counter: ByteCounter,
                 unauthenticatedTimeout: TimeInterval = PassthroughProtocol.unauthenticatedTimeout,
@@ -71,6 +74,7 @@ public final class ControlServer: @unchecked Sendable {
                 statusProvider: @escaping @Sendable () -> DeviceStatus) {
         self.port = port
         self.socksPort = socksPort
+        self.offers = offers
         self.registry = registry
         self.counter = counter
         self.unauthenticatedTimeout = unauthenticatedTimeout
@@ -153,10 +157,10 @@ public final class ControlServer: @unchecked Sendable {
         case ControlEnvelope.hello:
             guard peer.hello == nil else { return [] }
             let version = message.protocolVersion ?? 0
-            guard version == PassthroughProtocol.version else {
-                ptLog(.warning, version < PassthroughProtocol.version
-                      ? "A computer with an older Passthrough tried to connect: update Passthrough on it"
-                      : "A computer with a newer Passthrough tried to connect: update Passthrough on this phone")
+            // A newer computer is let in: it talks this phone's version, or
+            // refuses it by its own minimum and says which side to update.
+            guard version >= PassthroughProtocol.oldestVersion else {
+                ptLog(.warning, "A computer with an older Passthrough tried to connect: update Passthrough on it")
                 // Our version tells the Mac which side to update.
                 var e = Self.error(.unsupportedVersion)
                 e.protocolVersion = PassthroughProtocol.version
@@ -303,10 +307,12 @@ public final class ControlServer: @unchecked Sendable {
     /// phone's name and status wait until the Mac has proved its pairing (the
     /// `status` answering `auth`) or paired with the code (`paired`). The Mac
     /// already knows the kind of phone from the cable, which is all its
-    /// pairing prompt needs.
+    /// pairing prompt needs. `offers` says what kind of app this is (whether
+    /// it shares its internet), which the Mac needs before it routes.
     private func welcome() -> ControlEnvelope {
         var reply = ControlEnvelope(t: ControlEnvelope.welcome)
         reply.protocolVersion = PassthroughProtocol.version
+        reply.offers = offers
         return reply
     }
 

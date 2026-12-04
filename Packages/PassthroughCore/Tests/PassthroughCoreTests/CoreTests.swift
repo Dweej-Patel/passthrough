@@ -665,13 +665,14 @@ final class ControlServerTests: XCTestCase {
     }
 
     private func start(unauthenticatedTimeout: TimeInterval = PassthroughProtocol.unauthenticatedTimeout,
-                       cableSilenceLimit: TimeInterval = PassthroughProtocol.cableSilenceLimit) throws {
+                       cableSilenceLimit: TimeInterval = PassthroughProtocol.cableSilenceLimit,
+                       offers: [String] = PassthroughProtocol.Offer.full) throws {
         defaults = UserDefaults(suiteName: suite)!
         registry = PairingRegistry(defaults: defaults, secrets: InMemorySecrets())
         let counter = ByteCounter()
         counter.addRx(100)
         port = freePort()
-        server = ControlServer(port: port, socksPort: 7890, registry: registry, counter: counter,
+        server = ControlServer(port: port, socksPort: 7890, offers: offers, registry: registry, counter: counter,
                                unauthenticatedTimeout: unauthenticatedTimeout, cableSilenceLimit: cableSilenceLimit) {
             DeviceStatus(deviceName: "Test iPhone", radio: "5G", hosting: "test", internetFrom: "Upstream iPhone")
         }
@@ -682,9 +683,9 @@ final class ControlServerTests: XCTestCase {
     private func receive(_ client: TestClient) throws -> ControlEnvelope { try ControlEnvelope.decode(client.readLine()) }
 
     /// Says hello as the Mac would; returns the welcome and the nonce sent.
-    private func hello(_ client: TestClient, clientID: String = "mac1") throws -> (welcome: ControlEnvelope, macNonce: Data) {
+    private func hello(_ client: TestClient, clientID: String = "mac1", version: Int = 2) throws -> (welcome: ControlEnvelope, macNonce: Data) {
         let nonce = ControlAuth.nonce()
-        var hello = ControlEnvelope(t: "hello"); hello.protocolVersion = 2; hello.clientID = clientID; hello.name = "MacBook"
+        var hello = ControlEnvelope(t: "hello"); hello.protocolVersion = version; hello.clientID = clientID; hello.name = "MacBook"
         hello.nonce = nonce.base64EncodedString()
         try send(hello, on: client)
         return (try receive(client), nonce)
@@ -759,7 +760,9 @@ final class ControlServerTests: XCTestCase {
     }
 
     /// A welcome holds what the handshake needs and nothing else: no name,
-    /// radio, carrier, battery, hosting, IPv6 or port, paired or not.
+    /// radio, carrier, battery, hosting, IPv6 or port, paired or not. `offers`
+    /// says only which app this is (whether it shares its internet), which the
+    /// Mac needs before it routes, right after a paired welcome.
     func testWelcomeTellsAStrangerNothingAboutThePhone() throws {
         try start()
         func welcomeKeys(_ clientID: String) throws -> Set<String> {
@@ -771,9 +774,9 @@ final class ControlServerTests: XCTestCase {
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: client.readLine()) as? [String: Any])
             return Set(object.keys)
         }
-        XCTAssertEqual(try welcomeKeys("stranger"), ["t", "protocolVersion", "paired", "nonce"])
+        XCTAssertEqual(try welcomeKeys("stranger"), ["t", "protocolVersion", "paired", "nonce", "offers"])
         _ = paired("mac1")
-        XCTAssertEqual(try welcomeKeys("mac1"), ["t", "protocolVersion", "paired", "nonce", "proof"])
+        XCTAssertEqual(try welcomeKeys("mac1"), ["t", "protocolVersion", "paired", "nonce", "proof", "offers"])
     }
 
     private func pair(_ code: String, on client: TestClient) throws -> String? {
@@ -840,6 +843,30 @@ final class ControlServerTests: XCTestCase {
         XCTAssertEqual(reply.protocolVersion, 2)
         XCTAssertTrue(client.readLine().isEmpty, "and the connection is closed")
         XCTAssertTrue(server.connectedMacs.isEmpty)
+    }
+
+    /// A newer Mac is let in: it talks this phone's version, or refuses the
+    /// phone by its own minimum. The welcome lists what the phone offers.
+    func testNewerMacIsWelcomedWithTheOffers() throws {
+        try start()
+        let token = paired()
+        let client = TestClient(port: port)
+        let (welcome, macNonce) = try hello(client, version: PassthroughProtocol.version + 1)
+        XCTAssertEqual(welcome.t, "welcome")
+        XCTAssertEqual(welcome.protocolVersion, PassthroughProtocol.version)
+        XCTAssertEqual(welcome.offers, ["internet", "remote"])
+        XCTAssertTrue(welcome.phoneOffers(PassthroughProtocol.Offer.internet))
+        try auth(client, token: token, welcome: welcome, macNonce: macNonce)
+        XCTAssertEqual(try receive(client).t, "status", "and the pairing is proved as usual")
+    }
+
+    /// Passthrough Remote leaves `internet` out.
+    func testWelcomeListsOnlyWhatThePhoneOffers() throws {
+        try start(offers: [PassthroughProtocol.Offer.remote])
+        let (welcome, _) = try hello(TestClient(port: port))
+        XCTAssertEqual(welcome.offers, ["remote"])
+        XCTAssertFalse(welcome.phoneOffers(PassthroughProtocol.Offer.internet))
+        XCTAssertTrue(ControlEnvelope(t: "welcome").phoneOffers(PassthroughProtocol.Offer.internet), "no list: a full app")
     }
 
     /// Before the Mac proves the pairing, nothing privileged is acted on; a wrong proof ends the connection.

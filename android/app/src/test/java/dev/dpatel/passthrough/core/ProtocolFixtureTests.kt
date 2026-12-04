@@ -29,6 +29,7 @@ class ProtocolFixtureTests {
 
     @Test fun constantsMatch() {
         assertEquals(fixtures["protocolVersion"]!!.jsonPrimitive.int, PassthroughProtocol.VERSION)
+        assertEquals(fixtures["oldestProtocolVersion"]!!.jsonPrimitive.int, PassthroughProtocol.OLDEST_VERSION)
         val ports = fixtures["ports"]!!.jsonObject
         assertEquals(ports["socks"]!!.jsonPrimitive.int, PassthroughProtocol.DEFAULT_SOCKS_PORT)
         assertEquals(ports["control"]!!.jsonPrimitive.int, PassthroughProtocol.DEFAULT_CONTROL_PORT)

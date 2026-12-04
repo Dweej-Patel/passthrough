@@ -17,9 +17,24 @@ public enum PassthroughProtocol {
         }
         return "passthrough.local"
     }()
-    /// Bump when the wire protocol changes incompatibly. 2: the pairing is
-    /// proved with HMACs (`ControlAuth`), never by sending the token.
+    /// Bump when the wire protocol changes. 2: the pairing is proved with
+    /// HMACs (`ControlAuth`), never by sending the token.
     public static let version = 2
+    /// The oldest peer version this side still talks to. A peer at or above it
+    /// is accepted even when newer: the newer side keeps talking the older one's
+    /// way, or refuses it by its own minimum. Raise it only when this side
+    /// drops support for an older peer (an App Store app updates on Apple's
+    /// schedule, and people keep older Mac downloads).
+    public static let oldestVersion = 2
+    /// What a phone offers the computers it pairs with, listed in its `welcome`.
+    public enum Offer {
+        /// The computer may route its internet through the phone (SOCKS5).
+        public static let internet = "internet"
+        /// Shells, the screen, and the computer's switches, from the phone.
+        public static let remote = "remote"
+        /// The full Passthrough app. A phone that sends no list counts as this.
+        public static let full = [internet, remote]
+    }
     /// SOCKS5 port the iPhone listens on (loopback only, reached over usbmuxd).
     public static let defaultSOCKSPort: UInt16 = 7890
     /// Control channel port (pairing, heartbeat, device status).
@@ -102,6 +117,12 @@ public struct ControlEnvelope: Codable, Equatable, Sendable {
     /// hello, shellGrant: what the host is (`mac`, `windows`); absent from older Macs.
     /// A phone keeps it only from a connection whose pairing is proved.
     public var hostKind: String?
+    /// welcome: what the phone offers (`PassthroughProtocol.Offer`). Absent
+    /// from older phones and Android, which offer everything.
+    public var offers: [String]?
+
+    /// Whether a phone's `offers` include `offer`; a phone that sends no list offers everything.
+    public func phoneOffers(_ offer: String) -> Bool { offers.map { $0.contains(offer) } ?? true }
     /// The longest `grantID` (UTF-8 bytes) a phone echoes.
     public static let maxGrantIDLength = 64
 
