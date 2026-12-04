@@ -150,6 +150,17 @@ jobs:
           -configuration Debug -destination 'generic/platform=iOS'
           -derivedDataPath build/dd-ios -onlyUsePackageVersionsFromResolvedFile
           CODE_SIGNING_ALLOWED=NO build
+      # The App Store app: the same sources with PT_REMOTE. Its binary must not
+      # carry the internet-sharing app code (the tunnel, the proxy host, the
+      # iPad's hotspot) or the tunnel extension.
+      - name: Build Passthrough Remote (iOS)
+        run: >
+          xcodebuild -project Passthrough.xcodeproj -scheme PassthroughRemote
+          -configuration Release -destination 'generic/platform=iOS'
+          -derivedDataPath build/dd-ios -onlyUsePackageVersionsFromResolvedFile
+          CODE_SIGNING_ALLOWED=NO build
+      - name: Check Passthrough Remote leaves internet sharing out
+        run: scripts/check-remote-app.sh build/dd-ios/Build/Products/Release-iphoneos/PassthroughRemote.app
 
   windows:
     name: Windows tests and app build

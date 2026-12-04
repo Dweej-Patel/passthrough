@@ -12,14 +12,16 @@ Usage: ./passthrough iphone <verb> [flags]      (iPad too: the app is universal)
 Verbs
   devices             The iPhones and iPads this Mac can reach (no simulators).
   doctor              Xcode, signing, the engine, and a connected, unlocked device.
-  build               Builds the Passthrough scheme (Debug, as you install it) into build/dd-ios.
-  install [--device ID|NAME] [--no-build] [--force]
+  build [--remote]    Builds the Passthrough scheme (Debug, as you install it) into build/dd-ios.
+  install [--device ID|NAME] [--no-build] [--force] [--remote]
                       Builds, installs on the device and opens the app. With one device
                       it's used; with several, name one. Pairings and keys stay.
                       A PC's screen is in every build with the Remote Desktop engine.
+                      --remote: Passthrough Remote instead, the App Store app (no
+                      internet sharing). It has its own pairings and keys.
   update [--pull] [--device …] [--force] [--no-engine]
                       --pull runs git pull --ff-only first; then as install.
-  remove --device ID|NAME [--yes]
+  remove --device ID|NAME [--yes] [--remote]
                       Deletes the app from the device, with its saved keys and pairings.
 
 Flags
@@ -36,7 +38,7 @@ VERB="${1:-}"
 case "$VERB" in ""|-h|--help|help) usage; exit 0 ;; esac
 shift
 
-DEVICE_ARG="" PC_SCREEN=0 PULL=0 NO_BUILD=0 FORCE=0 NO_ENGINE=0
+DEVICE_ARG="" PC_SCREEN=0 PULL=0 NO_BUILD=0 FORCE=0 NO_ENGINE=0 REMOTE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
@@ -48,6 +50,7 @@ while [ $# -gt 0 ]; do
     --no-build) NO_BUILD=1 ;;
     --no-engine) NO_ENGINE=1 ;;
     --force) FORCE=1 ;;
+    --remote) REMOTE=1 ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown flag $1 (see ./passthrough iphone --help)" ;;
   esac
@@ -55,12 +58,18 @@ while [ $# -gt 0 ]; do
 done
 
 DERIVED="build/dd-ios"
-BUILT_APP="$PT_ROOT/$DERIVED/Build/Products/Debug-iphoneos/Passthrough.app"
+# Passthrough, or with --remote Passthrough Remote (the App Store app).
+if [ "$REMOTE" = 1 ]; then
+  SCHEME=PassthroughRemote APP_NAME="Passthrough Remote" ID_SUFFIX=remote
+else
+  SCHEME=Passthrough APP_NAME=Passthrough ID_SUFFIX=ios
+fi
+BUILT_APP="$PT_ROOT/$DERIVED/Build/Products/Debug-iphoneos/$SCHEME.app"
 
 bundle_id() {
   local id=""
   [ -f "$BUILT_APP/Info.plist" ] && id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$BUILT_APP/Info.plist" 2>/dev/null || true)"
-  printf '%s' "${id:-$(pt_identifier).ios}"
+  printf '%s' "${id:-$(pt_identifier).$ID_SUFFIX}"
 }
 
 # devices: "udid<TAB>name<TAB>model<TAB>state" for each iPhone and iPad that
@@ -185,7 +194,7 @@ do_doctor() {
 }
 
 do_build() {
-  step "Building Passthrough for iPhone and iPad (Debug)"
+  step "Building $APP_NAME for iPhone and iPad (Debug)"
   require_signing
   case "$(engine_state)" in
     missing) warn "No Remote Desktop engine: building without a PC's screen." ;;
@@ -193,7 +202,7 @@ do_build() {
   esac
   xcodegen_generate
   xcode_build ios-debug \
-    -project Passthrough.xcodeproj -scheme Passthrough -configuration Debug \
+    -project Passthrough.xcodeproj -scheme "$SCHEME" -configuration Debug \
     -destination generic/platform=iOS -derivedDataPath "$DERIVED" \
     -onlyUsePackageVersionsFromResolvedFile -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
   if [ "$DRY_RUN" = 1 ]; then info "[dry-run] the app would be at ${BUILT_APP#"$PT_ROOT"/}"; return 0; fi
@@ -211,13 +220,20 @@ do_install() {
   if [ "$NO_BUILD" = 0 ]; then do_build; else info "Not building (--no-build)."; fi
   [ "$DRY_RUN" = 1 ] || [ -d "$BUILT_APP" ] || die "No build at ${BUILT_APP#"$PT_ROOT"/}; run without --no-build."
   # After the build (minutes): whether the Mac is online through this phone is what's true now.
+  # Passthrough Remote never carries the Mac's internet, but installing it over
+  # the full app's cable link still takes the device for a moment.
   check_phone_route
   step "Installing on $name"
   run xcrun devicectl device install app --device "$udid" "$BUILT_APP"
   run xcrun devicectl device process launch --device "$udid" --terminate-existing "$(bundle_id)"
   if [ "$PC_SCREEN" = 1 ]; then info "--pc-screen isn't needed any more: a PC's screen is in every build with the Remote Desktop engine."; fi
   if [ "$DRY_RUN" = 1 ]; then done_ok "Dry run finished; nothing was changed."; return; fi
-  done_ok "Installed on $name. The first time, tap the power button; iOS asks once to add the VPN configuration."
+  if [ "$REMOTE" = 1 ]; then
+    done_ok "Installed Passthrough Remote on $name. Keep it open, plug in, and pair from the Mac."
+    info "Passthrough Remote and Passthrough both answer the cable while open: close the other one before pairing."
+  else
+    done_ok "Installed on $name. The first time, tap the power button; iOS asks once to add the VPN configuration."
+  fi
   info "Install the Mac app from the same commit too: ./passthrough mac update"
 }
 
@@ -233,8 +249,8 @@ do_remove() {
   dev="$(pick_device)"
   udid="$(printf '%s' "$dev" | cut -f1)"; name="$(printf '%s' "$dev" | cut -f2)"
   check_phone_route
-  warn "This deletes Passthrough from $name with everything it saved there: its shell keys, its pairings with your computers, the iPad's link to its iPhone and its VPN configuration. Pairing again needs the cable."
-  confirm "Delete Passthrough from $name?" || die "Nothing removed."
+  warn "This deletes $APP_NAME from $name with everything it saved there: its shell keys, its pairings with your computers, the iPad's link to its iPhone and its VPN configuration. Pairing again needs the cable."
+  confirm "Delete $APP_NAME from $name?" || die "Nothing removed."
   run xcrun devicectl device uninstall app --device "$udid" "$(bundle_id)"
   if [ "$DRY_RUN" = 1 ]; then done_ok "Dry run finished; nothing was changed."; return; fi
   done_ok "Removed from $name. On the Mac, Settings ▸ Remote Shell ▸ Phones with access still lists it until you remove it there."

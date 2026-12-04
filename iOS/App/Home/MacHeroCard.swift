@@ -89,7 +89,9 @@ struct MacHeroCard: View {
             BatteryLine(state: state, battery: battery, awake: awake)
         }
         if !paired {
-            Text("A Mac is then online through this \(ThisDevice.name) whenever they're connected, and you can reach either one's shell from anywhere.")
+            Text(AppEdition.isRemote
+                 ? "Pair once over the USB cable, with Passthrough open on the Mac or PC. After that you reach its shells, screen and switches from anywhere."
+                 : "A Mac is then online through this \(ThisDevice.name) whenever they're connected, and you can reach either one's shell from anywhere.")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button { showPairing = true } label: { Label("Pair a Mac or PC", systemImage: "laptopcomputer.and.iphone") }

@@ -13,6 +13,13 @@ struct ThisPhoneView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
+                #if PT_REMOTE
+                RemoteStatusCard(showPairing: $showPairing)
+                MacsCard(showPairing: $showPairing)
+                Text("A computer pairs over the USB cable, once. After that its shells, screen and switches reach this \(ThisDevice.name) over the internet, end-to-end encrypted. \(AppEdition.appName) never shares this \(ThisDevice.name)'s internet.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).padding(.horizontal, 12)
+                #else
                 if let hotspot = model.hotspot {
                     // iPad: its internet, the iPhone it comes from, and its Macs.
                     PTSurface(padding: 6) { HotspotPairingRow(hotspot: hotspot) }
@@ -27,6 +34,7 @@ struct ThisPhoneView: View {
                     UsageCard()
                     footer
                 }
+                #endif
             }
             .padding(.horizontal, widthClass == .regular ? 32 : 16)
             .padding(.top, 4)
@@ -51,6 +59,58 @@ struct ThisPhoneView: View {
     }
 }
 
+#if PT_REMOTE
+// MARK: - Remote
+
+/// Passthrough Remote's side: whether a computer can reach this device over
+/// the cable to pair (while the app is open), and which ones are here now.
+struct RemoteStatusCard: View {
+    @EnvironmentObject private var model: AppModel
+    @Binding var showPairing: Bool
+
+    var body: some View {
+        PTSurface(padding: 18) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: "cable.connector")
+                        .font(.title2).foregroundStyle(PTColor.tintText)
+                        .frame(width: 32).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.headline)
+                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if case .failed(let message) = model.state {
+                    Text(message).font(.caption).foregroundStyle(PTColor.problem)
+                }
+                if model.pairedClients.isEmpty, model.state == .running {
+                    Button { showPairing = true } label: { Label("Pair a Mac or PC", systemImage: "laptopcomputer.and.iphone") }
+                        .buttonStyle(PTProminentButtonStyle())
+                }
+            }
+        }
+    }
+
+    private var title: String {
+        switch model.state {
+        case .running:
+            let here = model.stats.connectedMacs
+            if here.count == 1, let one = here.first { return "\(one.name) is plugged in" }
+            return here.isEmpty ? "Ready for the cable" : "\(here.count) computers plugged in"
+        case .starting: return "Getting ready\u{2026}"
+        case .stopping, .stopped: return "Not listening on the cable"
+        case .failed: return "Couldn't listen on the cable"
+        }
+    }
+
+    private var detail: String {
+        model.pairedClients.isEmpty
+            ? "Plug this \(ThisDevice.name) into your Mac or PC, open Passthrough there, and pair with a code."
+            : "The cable is only for pairing. Shells, the screen and switches work over the internet, with this app open."
+    }
+}
+#else
 // MARK: - Flow map
 
 /// Live picture of how a Mac's traffic moves through this phone.
@@ -319,6 +379,8 @@ struct SharingCard: View {
     }
 }
 
+#endif
+
 // MARK: - Macs
 
 /// The Macs and iPads paired with this phone. An iPad is added by scanning
@@ -332,13 +394,15 @@ struct MacsCard: View {
         PTSurface {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    PTSectionTitle(ThisDevice.isPad ? "Paired Macs" : "Paired devices", icon: "laptopcomputer")
+                    PTSectionTitle(AppEdition.isRemote ? "Paired computers" : ThisDevice.isPad ? "Paired Macs" : "Paired devices", icon: "laptopcomputer")
                     Spacer()
                     Menu {
                         Button { showPairing = true } label: { Label("Pair a Mac or PC", systemImage: "laptopcomputer") }
+                        #if !PT_REMOTE
                         if !ThisDevice.isPad {
                             Button { scanIPad = true } label: { Label("Scan an iPad's code", systemImage: "qrcode.viewfinder") }
                         }
+                        #endif
                     } label: {
                         Label("Pair", systemImage: "plus").font(.caption.weight(.bold))
                     }
@@ -349,7 +413,7 @@ struct MacsCard: View {
                     .accessibilityLabel("Pair a Mac, PC or iPad")
                 }
                 if model.pairedClients.isEmpty && model.pairedIPads.isEmpty {
-                    Text(ThisDevice.isPad
+                    Text(AppModel.servesWhileOpen
                          ? "No Mac paired yet. Tap Pair and enter the code in Passthrough on your Mac, with the cable plugged in."
                          : "Nothing paired yet. Tap Pair: a Mac or PC enters a code with the cable plugged in, and an iPad shows a code to scan.")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -388,7 +452,9 @@ struct MacsCard: View {
                 }
             }
         }
+        #if !PT_REMOTE
         .sheet(isPresented: $scanIPad) { IPadScannerSheet() }
+        #endif
     }
 
     private func lastSeen(_ client: PairedClient) -> String {

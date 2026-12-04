@@ -145,6 +145,19 @@ these steps as written and check each one before building.
 
 ### Added
 
+* **Passthrough Remote, the App Store app.** A new iPhone and iPad target
+  (`PassthroughRemote`, built with `PT_REMOTE`): shells, the screen and the
+  Mac's switches, without internet sharing. It runs the control channel only
+  while open (`PassthroughService.Options.sharesInternet` off: no SOCKS5
+  server, no wireless link), has no packet tunnel extension, and leaves out the
+  iPad's "Internet through iPhone". Its own bundle ID, app groups, keychain
+  items, link scheme and icon keep it apart from Passthrough on one device.
+  `./passthrough iphone install --remote` installs it; CI builds it and checks
+  the binary with `scripts/check-remote-app.sh`. Settings ▸ Acknowledgements
+  (both apps) lists the open-source licences. docs/APP_STORE.md has the steps
+  left for the account holder and the review notes; docs/PRIVACY.md is its
+  privacy policy.
+
 * **Phones say what they offer, and versions only need to be new enough.** A
   phone's `welcome` now lists `offers` (`internet`, `remote`). The Mac never
   routes through a phone that leaves out `internet` (Passthrough Remote, the

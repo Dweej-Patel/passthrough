@@ -3,6 +3,8 @@ import notify
 
 /// Bundles the SOCKS5 server and the control channel behind one switch.
 /// Hosted either inside the packet tunnel extension or the foreground app.
+/// Passthrough Remote runs it control-only (`sharesInternet` off): pairing,
+/// the wireless-link-free shell grant and status, with no proxy at all.
 public final class PassthroughService: @unchecked Sendable {
     public struct Options: Sendable {
         public var socksPort: UInt16 = PassthroughProtocol.defaultSOCKSPort
@@ -16,8 +18,12 @@ public final class PassthroughService: @unchecked Sendable {
         public var wireless = false
         /// Let that link use Apple peer-to-peer Wi-Fi, not only a shared network.
         public var peerToPeer = false
+        /// Off in Passthrough Remote: no SOCKS5 server and no wireless link
+        /// (both only carry a computer's internet), and the welcome's `offers`
+        /// leave out `internet`.
+        public var sharesInternet = true
         /// What the phone tells computers it offers (`PassthroughProtocol.Offer`).
-        public var offers = PassthroughProtocol.Offer.full
+        public var offers: [String] { sharesInternet ? PassthroughProtocol.Offer.full : [PassthroughProtocol.Offer.remote] }
         public init() {}
     }
 
@@ -42,10 +48,11 @@ public final class PassthroughService: @unchecked Sendable {
         self.statusProvider = statusProvider
     }
 
-    public var isRunning: Bool { socks?.isRunning ?? false }
+    public var isRunning: Bool { options.sharesInternet ? (socks?.isRunning ?? false) : (control?.isRunning ?? false) }
 
     public func start() throws {
         guard !isRunning else { return }
+        guard options.sharesInternet else { return try startControlOnly() }
         Self.raiseFileDescriptorLimit()
         var config = SOCKS5Server.Configuration()
         config.port = options.socksPort
@@ -86,6 +93,20 @@ public final class PassthroughService: @unchecked Sendable {
         startDialerIfNeeded()
         startedAt = Date()
         watchMemory()
+    }
+
+    /// Passthrough Remote: the control channel alone, on the fallback counter
+    /// (it never moves a byte for a computer).
+    private func startControlOnly() throws {
+        let control = ControlServer(port: options.controlPort, socksPort: options.socksPort, offers: options.offers,
+                                    registry: registry, counter: fallbackCounter, statusProvider: statusProvider)
+        control.onClientsChanged = { [weak self] macs in self?.onClientsChanged?(macs) }
+        try control.start()
+        dialerLock.withLock {
+            self.control = control
+            running = true
+        }
+        startedAt = Date()
     }
 
     /// Guards `dialer` and `running`: the pairings notification starts the

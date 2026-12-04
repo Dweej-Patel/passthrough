@@ -22,8 +22,9 @@ struct SettingsView: View {
                 } header: {
                     Text("This \(ThisDevice.name)")
                 } footer: {
-                    Text(ThisDevice.isPad ? "Shown on your Mac and iPhone." : "Shown on your Mac and iPads.")
+                    Text(AppEdition.isRemote ? "Shown on your Mac or PC." : ThisDevice.isPad ? "Shown on your Mac and iPhone." : "Shown on your Mac and iPads.")
                 }
+                #if !PT_REMOTE
                 Section {
                     Picker("Hosting", selection: Binding(get: { model.hosting }, set: { model.hosting = $0 })) {
                         ForEach(AppModel.Hosting.allCases) { Text($0.title).tag($0) }
@@ -60,9 +61,18 @@ struct SettingsView: View {
                 } footer: {
                     Text("Reach linked Macs without the cable. Best: join this \(ThisDevice.name)'s Personal Hotspot from the Mac's Wi-Fi menu. It stays up while the iPhone is locked, and your Mac's traffic still goes through Passthrough.\n\nPeer-to-peer Wi-Fi needs no hotspot, but iOS pauses it for minutes at a time while the iPhone is locked.\n\nA Mac links the first time it connects over USB. The link is encrypted and only a paired Mac can use it.")
                 }
+                #endif
                 RemoteShellSettings(shell: model.shell)
                 AppLockSettings()
                 CaptureProtectionSettings()
+                #if PT_REMOTE
+                Section {
+                    Button("Forget all paired computers", role: .destructive) { confirmForgetAll = true }
+                        .disabled(model.pairedClients.isEmpty)
+                } footer: {
+                    Text("Each computer loses access to this \(ThisDevice.name), its shells included, until you pair it again.")
+                }
+                #else
                 Section {
                     LabeledContent("SOCKS port") {
                         TextField("", value: $model.socksPort, format: .number.grouping(.never)).keyboardType(.numberPad).multilineTextAlignment(.trailing)
@@ -78,10 +88,11 @@ struct SettingsView: View {
                     if model.state.isActive { Text("Stop sharing to change these.") }
                 }
                 .disabled(model.state.isActive)
+                #endif
                 Section("Diagnostics") {
                     DisclosureGroup("Log", isExpanded: $showLog) {
                         if model.logEntries.isEmpty {
-                            Text("Nothing logged yet. Start the proxy and connect a Mac; the extension's messages appear here.")
+                            Text(AppEdition.isRemote ? "Nothing logged yet." : "Nothing logged yet. Start the proxy and connect a Mac; the extension's messages appear here.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else {
                             LogList(entries: model.logEntries, showDebug: showDebugLog).frame(height: 260)
@@ -99,10 +110,13 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    NavigationLink("Acknowledgements") { AcknowledgementsView() }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Passthrough \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
+                        Text("\(AppEdition.appName) \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
                             .font(.footnote.weight(.semibold))
-                        Text("The Mac connects through usbmuxd, Apple's USB multiplexer. This app listens on loopback only, so nothing is reachable over Wi-Fi or cellular. Every Mac authenticates with a per-device key that only its own keychain holds.")
+                        Text(AppEdition.isRemote
+                             ? "A computer pairs over the USB cable through usbmuxd, Apple's USB multiplexer; this app listens for it on loopback only. After that, shells and the screen go over the internet with iroh, end-to-end encrypted. Every computer authenticates with a per-device key that only its own keychain holds."
+                             : "The Mac connects through usbmuxd, Apple's USB multiplexer. This app listens on loopback only, so nothing is reachable over Wi-Fi or cellular. Every Mac authenticates with a per-device key that only its own keychain holds.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -254,8 +268,8 @@ private struct AppLockSettings: View {
             Text("App lock")
         } footer: {
             Text(method == .none
-                 ? "Set a passcode in the Settings app to lock Passthrough and to use Remote shell."
-                 : "Passthrough opens locked, and locks again after a minute in the background. Tap Unlock to use \(method.title). Locking the app never stops sharing: your Mac stays online.")
+                 ? "Set a passcode in the Settings app to lock \(AppEdition.appName) and to use Remote shell."
+                 : "\(AppEdition.appName) opens locked, and locks again after a minute in the background. Tap Unlock to use \(method.title)." + (AppEdition.isRemote ? "" : " Locking the app never stops sharing: your Mac stays online."))
         }
     }
 }
@@ -306,5 +320,21 @@ private struct ManualShellAddressRow: View {
         .padding(.vertical, 4)
         .onAppear { text = shell.manualAddress(for: macID) ?? "" }
         .onChange(of: text) { _, value in shell.setManualAddress(value, for: macID) }
+    }
+}
+
+/// The open-source licences of what ships inside the app (FreeRDP, OpenSSL,
+/// iroh, SwiftTerm and the rest), from Acknowledgements.txt in the bundle.
+private struct AcknowledgementsView: View {
+    private let text = Bundle.main.url(forResource: "Acknowledgements", withExtension: "txt")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "The licences are in THIRD_PARTY_NOTICES.md in Passthrough's source."
+
+    var body: some View {
+        ScrollView {
+            Text(text).font(.footnote.monospaced()).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).padding()
+        }
+        .navigationTitle("Acknowledgements")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

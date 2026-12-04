@@ -259,7 +259,11 @@ public enum HostCopy {
     /// How to give this device the shell. `w.kind` nil: nothing paired yet, both kinds' steps in one.
     /// `isPad`: an iPad serves the cable from the app, so there is nothing to turn on.
     /// `cableLinkOn`: the phone's service is running; `needsVPNPrompt`: iOS will ask to add a VPN configuration.
-    public static func setupSteps(_ w: HostWords, paired: Bool, isPad: Bool, cableLinkOn: Bool, needsVPNPrompt: Bool) -> [SetupStep] {
+    /// `servesWhileOpen`: the app reaches computers whenever it's open (an
+    /// iPad, or Passthrough Remote, named `appName`), not through a cable link
+    /// that's switched on.
+    public static func setupSteps(_ w: HostWords, paired: Bool, servesWhileOpen: Bool, appName: String = "Passthrough",
+                                  cableLinkOn: Bool, needsVPNPrompt: Bool) -> [SetupStep] {
         let pair = SetupStep(title: w.kind == nil || w.kind == .other ? "Pair this \(w.device) with your Mac or PC" : "Pair this \(w.device) with \(w.your)",
                              detail: paired ? "Done." : "In the \(w.device) tab, tap Pair under Paired devices, then Pair a Mac or PC.", done: paired)
         switch w.kind {
@@ -269,13 +273,13 @@ public enum HostCopy {
                 SetupStep(title: "Turn on Remote shell on your Mac",
                           detail: "On the Mac, " + macTurnOn + "."),
                 SetupStep(title: "Connect over USB once",
-                          detail: isPad ? "With Passthrough open, plug this iPad into the Mac. Its shells then show up on the Mac and Shells tabs by themselves."
+                          detail: servesWhileOpen ? "With \(appName) open, plug this \(w.device) into the Mac. Its shells then show up on the Mac and Shells tabs by themselves."
                                         : "With sharing on, plug this \(w.device) into the Mac. Its shells then show up on the Mac and Shells tabs by themselves."),
             ]
         case .windows:
             let plug: SetupStep
-            if isPad {
-                plug = SetupStep(title: "Plug this iPad in once", detail: "With Passthrough open, plug this iPad into the PC.")
+            if servesWhileOpen {
+                plug = SetupStep(title: "Plug this \(w.device) in once", detail: "With \(appName) open, plug this \(w.device) into the PC.")
             } else if cableLinkOn {
                 plug = SetupStep(title: "Plug this \(w.device) in once",
                                  detail: "Plug this \(w.device) into the PC with Passthrough open here. The PC then appears with its shells.")
@@ -295,7 +299,7 @@ public enum HostCopy {
                 SetupStep(title: "Turn on Remote shell (Mac) or Remote access (PC) there",
                           detail: "On a Mac, " + macTurnOn + ". On a PC, " + pcTurnOn + "."),
                 SetupStep(title: "Plug in once",
-                          detail: isPad ? "With Passthrough open, plug this iPad into the computer. Its shells then show up by themselves."
+                          detail: servesWhileOpen ? "With \(appName) open, plug this \(w.device) into the computer. Its shells then show up by themselves."
                                         : "With the cable link on, plug this \(w.device) into the computer. Its shells then show up by themselves."),
             ]
         }

@@ -91,9 +91,11 @@ struct MacHomeView: View {
         .sheet(isPresented: $showShareComputer) {
             if let mac = shell.selectedMac { ShareComputerSheet(shell: shell, shared: mac) }
         }
+        #if !PT_REMOTE
         .sheet(isPresented: $showPhonePairing) {
             if let hotspot = model.hotspot { PairWithPhoneSheet(hotspot: hotspot) }
         }
+        #endif
         .sheet(isPresented: $confirmVPNOff) {
             VPNOffSheet(macName: macName, killSwitch: state?.killSwitch == true) { shell.control(.vpn(false)) }
         }
@@ -124,7 +126,8 @@ struct MacHomeView: View {
         VStack(spacing: 14) {
             hero
             if shell.reach == .ready { needsYou }
-            switches
+            // Passthrough Remote has no Internet row: before pairing there's nothing to switch.
+            if paired || !AppEdition.isRemote || links.note != nil { switches }
             if shell.reach == .noAccess, !model.pairedClients.isEmpty, !shell.accessRefused { setupCard }
             if shell.reach == .ready { shells }
             Color.clear.frame(height: 0).id("end")
@@ -135,6 +138,9 @@ struct MacHomeView: View {
     /// This device's own card sits beside the Mac, and the screen gets a card of its own.
     private var wideLayout: some View {
         Grid(horizontalSpacing: 20, verticalSpacing: 16) {
+            #if PT_REMOTE
+            GridRow { hero.gridCellColumns(2) }
+            #else
             if let hotspot = model.hotspot {
                 GridRow {
                     hero.environment(\.surfaceFill, .center)
@@ -144,6 +150,7 @@ struct MacHomeView: View {
             } else {
                 GridRow { hero.gridCellColumns(2) }
             }
+            #endif
             if shell.reach == .ready, shell.visibleSessions.contains(where: \.isAsking) {
                 GridRow { VStack(spacing: 10) { needsYou }.gridCellColumns(2) }
             }
@@ -166,12 +173,14 @@ struct MacHomeView: View {
                     .gridCellColumns(2)
                 }
             }
+            #if !PT_REMOTE
             if let hotspot = model.hotspot {
                 GridRow {
                     DevicesStrip(hotspot: hotspot, macName: paired ? macName : nil, macOnline: state?.internet == true)
                         .gridCellColumns(2)
                 }
             }
+            #endif
             if shell.reach == .noAccess, paired, !shell.accessRefused { GridRow { setupCard.gridCellColumns(2) } }
             if shell.reach == .ready { GridRow { shells.gridCellColumns(2) } }
             GridRow { Color.clear.frame(height: 0).id("end").gridCellColumns(2) }
@@ -243,6 +252,7 @@ struct MacHomeView: View {
     private func switchesCard(wide: Bool) -> some View {
         PTSurface(padding: 6) {
             VStack(alignment: .leading, spacing: 0) {
+                #if !PT_REMOTE
                 if !wide {
                     if let hotspot = model.hotspot {
                         HotspotRow(hotspot: hotspot) { showPhonePairing = true }
@@ -251,14 +261,15 @@ struct MacHomeView: View {
                         internetRow
                     }
                 }
+                #endif
                 if paired, !isMac {
                     // A PC: its screen lock (when it lets this device lock it) and its Screen row.
                     if shell.hostFacts?.lock == true {
-                        if !wide, model.hotspot != nil { Divider().padding(.leading, 58) }
+                        if !wide, hasHotspot { Divider().padding(.leading, 58) }
                         lockRow
                     }
                     if !wide, shell.page.screen != .noRow {
-                        if shell.hostFacts?.lock == true || model.hotspot != nil { Divider().padding(.leading, 58) }
+                        if shell.hostFacts?.lock == true || hasHotspot { Divider().padding(.leading, 58) }
                         screenRow
                     }
                     if canShare {
@@ -267,7 +278,8 @@ struct MacHomeView: View {
                     }
                     if let reason = reachBlock { SwitchNote(problem: reason).padding(.horizontal, 10).padding(.vertical, 10) }
                 } else if paired {
-                    if !wide { Divider().padding(.leading, 58) }
+                    // Under the Internet row (none in Passthrough Remote).
+                    if !wide, !AppEdition.isRemote { Divider().padding(.leading, 58) }
                     awakeRow
                     Divider().padding(.leading, 58)
                     vpnRow
@@ -299,6 +311,16 @@ struct MacHomeView: View {
         .animation(.easeOut(duration: 0.25), value: shell.controlMisses)
     }
 
+    /// An iPad's "Internet through iPhone" row heads the card.
+    private var hasHotspot: Bool {
+        #if PT_REMOTE
+        false
+        #else
+        model.hotspot != nil
+        #endif
+    }
+
+    #if !PT_REMOTE
     // MARK: Internet
 
     /// The Mac is online through this phone: this phone sees it, or the Mac says so.
@@ -353,6 +375,7 @@ struct MacHomeView: View {
             return nil
         }
     }
+    #endif
 
     // MARK: Keep awake
 

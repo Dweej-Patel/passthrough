@@ -22,7 +22,8 @@ struct PairSheet: View {
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 }
-                if model.state != .running, !ThisDevice.isPad {
+                #if !PT_REMOTE
+                if model.state != .running, !AppModel.servesWhileOpen {
                     PTCard {
                         VStack(alignment: .leading, spacing: 10) {
                             Label("The cable link is off, so the computer can't reach this \(ThisDevice.name) to pair.", systemImage: "exclamationmark.triangle.fill")
@@ -35,6 +36,7 @@ struct PairSheet: View {
                     }
                     .padding(.horizontal, 24)
                 }
+                #endif
                 if let code = model.pairingCode {
                     PairingCodeTiles(code: code.code, size: 50)
                     // Counted by the clock: a timer kept on this view was made anew

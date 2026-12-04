@@ -13,7 +13,9 @@ public enum AppLink: Equatable, Sendable {
     case vpnOn
     case session(String, mac: String?)
 
-    public static let scheme = "passthrough"
+    /// `passthrough`, or what the bundle's `PassthroughURLScheme` says
+    /// (Passthrough Remote's own, so the two apps can share a device).
+    public static let scheme = Bundle.main.object(forInfoDictionaryKey: "PassthroughURLScheme") as? String ?? "passthrough"
     /// The query item naming the Mac.
     static let macItem = "mac"
     /// Pairing caps client IDs at this length.
