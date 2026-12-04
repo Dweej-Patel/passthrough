@@ -369,6 +369,7 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
             guard clipSyncOn != oldValue else { return }
             UserDefaults.standard.set(clipSyncOn, forKey: RemoteScreenModel.clipSyncKey)
             clipTries = 0
+            clipWaits = 0
             if clipSyncOn { startClipSync() } else { stopClipSync() }
         }
     }
@@ -379,6 +380,9 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
     private var clipViewer: ClipSyncViewer?
     /// Tries in a row that didn't get through, so a PC that keeps refusing isn't asked forever.
     private var clipTries = 0
+    /// Times in a row the PC said it can't sync yet (Passthrough still starting there): counted apart from
+    /// `clipTries`, so a long wait for it leaves a later network drop its own tries.
+    private var clipWaits = 0
     /// The client asking for sync now: events from any other are ignored.
     private var clipToken: UUID?
     /// The sync session now, to tell whether it's still the one that started a while ago.
@@ -723,7 +727,9 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
         phase = .live
         // Beside the picture, on a connection of its own: the PC syncs only with a computer it is showing its screen to.
         if !wasLive {
-            clipTries = 0   // a new view: one that gave up before asks afresh
+            // A new view: one that gave up before asks afresh.
+            clipTries = 0
+            clipWaits = 0
             startClipSync()
         }
         subtitle = switch path {
@@ -987,6 +993,7 @@ extension PCScreenModel {
             DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
                 guard let self, self.clipSession == session, self.clipActive else { return }
                 self.clipTries = 0
+                self.clipWaits = 0
             }
             // Only what's copied from now on goes over: opening the window doesn't change the PC's clipboard.
             viewer.start(stream: stream, initialBytes: initialBytes) { [weak self, weak viewer] in
@@ -1003,11 +1010,17 @@ extension PCScreenModel {
             // a sign-in (longer on a PC that just started): asked again quickly a few times, then said once, then
             // asked slowly for some minutes, so sync starts by itself when Passthrough does.
             case .clipSyncUnavailable:
-                if clipTries == Self.clipQuickTries {
+                // The PC was reached and answered: not a try that failed.
+                clipTries = max(0, clipTries - 1)
+                clipWaits += 1
+                guard clipWaits < Self.clipSlowTries else {
+                    return showClipStatus("Clipboard sync with \(name) stopped. Turn Sync Clipboard off and on to try again.", timed: 10)
+                }
+                if clipWaits == Self.clipQuickTries {
                     showClipStatus("\(name) can't sync its clipboard yet: Passthrough has to be running there, in the Windows account "
                                    + "that gave this Mac access. Send Clipboard and Copy from PC work meanwhile.", timed: 10)
                 }
-                retryClipSync(after: clipTries < Self.clipQuickTries ? 3 : 15, generation: gen, cap: Self.clipSlowTries)
+                retryClipSync(after: clipWaits < Self.clipQuickTries ? 3 : 15, generation: gen)
             // Too old to know the request.
             default: showClipStatus("\(name) needs a newer Passthrough to sync the clipboard. Send Clipboard and Copy from PC still work.", timed: 8)
             }
@@ -1028,11 +1041,11 @@ extension PCScreenModel {
         retryClipSync(after: 3, generation: gen)
     }
 
-    /// Tries in a row before giving up; a PC that says it can't sync yet is asked for longer (about ten minutes).
+    /// Tries in a row that failed before giving up; a PC that says it can't sync yet is asked for longer (about ten minutes).
     private static let clipQuickTries = 5, clipSlowTries = 40
 
-    private func retryClipSync(after delay: TimeInterval, generation gen: Int, cap: Int = PCScreenModel.clipQuickTries) {
-        guard clipTries < cap else {
+    private func retryClipSync(after delay: TimeInterval, generation gen: Int) {
+        guard clipTries < Self.clipQuickTries else {
             return showClipStatus("Clipboard sync with \(name) stopped. Turn Sync Clipboard off and on to try again.", timed: 10)
         }
         clipRetry?.cancel()
