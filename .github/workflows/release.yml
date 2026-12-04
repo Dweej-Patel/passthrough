@@ -1,0 +1,278 @@
+# Builds the downloads and puts them on a DRAFT GitHub release, for a person to read over and publish:
+#   - Mac:     Passthrough-<version>.dmg  (Developer ID, notarized; scripts/release-mac.sh)
+#   - Windows: Passthrough-<version>-Setup.exe  (Inno Setup; windows/installer/Passthrough.iss)
+# Push a tag such as v1.2.3, or run it by hand (Actions > Release > Run workflow) with a version.
+# What to set up first (secrets and the Apple and Windows certificates): docs/RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, digits and dots (such as 1.2.3). The release's tag is v<version>, on this commit.
+        required: true
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  XCODE_APP: /Applications/Xcode_26.3.app
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then v="$INPUT_VERSION"; else v="${REF_NAME#v}"; fi
+          if ! printf '%s' "$v" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$'; then
+            echo "::error::The version must be digits and dots, such as 1.2.3 (got '$v')."
+            exit 1
+          fi
+          # The downloads are built from this run's commit. A tag that already exists must name that same commit, or
+          # running by hand from another branch would put that branch's builds under the tag's (older) source.
+          if tagged="$(gh api "repos/$GH_REPO/commits/refs/tags/v$v" --jq .sha 2>/dev/null)" && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::v$v already names commit $tagged, not $GITHUB_SHA. Run the workflow from that tag, or choose a new version."
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+
+  mac:
+    name: Mac disk image
+    needs: version
+    runs-on: macos-15
+    # The signing secrets live in this environment, not the repository: it runs only from main or a v* tag, and only
+    # once its required reviewer approves the run (a pushed tag runs that commit's own copy of this file).
+    environment: release
+    # A cold Remote Desktop engine build alone can take 90 minutes; it is cached after.
+    timeout-minutes: 180
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PASSTHROUGH_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      PASSTHROUGH_ID: ${{ vars.PASSTHROUGH_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - name: Signing set up?
+        id: ready
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          missing=""
+          [ -n "$PASSTHROUGH_TEAM_ID" ] || missing="$missing APPLE_TEAM_ID"
+          [ -n "$PASSTHROUGH_ID" ] || missing="$missing PASSTHROUGH_ID(variable)"
+          [ -n "$ASC_KEY_P8" ] || missing="$missing ASC_KEY_P8"
+          [ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID"
+          [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
+          if [ -n "$missing" ]; then
+            echo "::warning::No Mac download: Developer ID signing isn't set up (missing:$missing). See docs/RELEASING.md."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.ready.outputs.go == 'true'
+        with:
+          persist-credentials: false
+      - name: Select Xcode and its Metal toolchain
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -downloadComponent MetalToolchain
+          brew install xcodegen ninja
+      - name: Remote Desktop engine (cached by its sources)
+        if: steps.ready.outputs.go == 'true'
+        id: engine
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            Vendor/FreeRDP/FreeRDP.xcframework
+            Vendor/FreeRDP/SOURCES.lock
+          key: freerdp-${{ runner.os }}-${{ hashFiles('scripts/build-freerdp.sh', 'Vendor/FreeRDP/Package.swift', 'Vendor/FreeRDP/patches/**', 'Vendor/FreeRDP/shim/**') }}
+      - name: Build the Remote Desktop engine
+        if: steps.ready.outputs.go == 'true' && steps.engine.outputs.cache-hit != 'true'
+        run: bash scripts/build-freerdp.sh
+      - name: Keys and certificate
+        if: steps.ready.outputs.go == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc.p8" >> "$GITHUB_ENV"
+          # Optional: the Developer ID Application certificate itself, so the disk image is signed too. Without it,
+          # Xcode signs the app with a cloud-managed certificate (the API key needs the Admin role for that).
+          if [ -n "$DEVELOPER_ID_P12_BASE64" ]; then
+            keychain="$RUNNER_TEMP/release.keychain-db"
+            password="$(uuidgen)"
+            security create-keychain -p "$password" "$keychain"
+            security set-keychain-settings -lut 3600 "$keychain"
+            security unlock-keychain -p "$password" "$keychain"
+            printf '%s' "$DEVELOPER_ID_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+            security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+            rm -f "$RUNNER_TEMP/developer-id.p12"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+            existing=()
+            while IFS= read -r k; do existing+=("$k"); done < <(security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//')
+            security list-keychains -d user -s "$keychain" "${existing[@]}"
+          fi
+      - name: scripts/release-mac.sh
+        if: steps.ready.outputs.go == 'true'
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          OUT: ${{ github.workspace }}/build/release
+        run: scripts/release-mac.sh
+      - name: Logs of a failed build
+        if: failure() && steps.ready.outputs.go == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-logs
+          path: build/release/*.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.ready.outputs.go == 'true'
+        with:
+          name: mac
+          path: |
+            build/release/Passthrough-*.dmg
+            build/release/Passthrough-*.dmg.sha256
+          if-no-files-found: error
+      - name: Clean up
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/asc.p8"
+          [ -f "$RUNNER_TEMP/release.keychain-db" ] && security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+
+  windows:
+    name: Windows installer
+    needs: version
+    runs-on: windows-latest
+    # As the Mac job: the optional Windows signing certificate is the environment's.
+    environment: release
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: global.json
+      - name: Build the iroh bridge
+        working-directory: windows/native/iroh-bridge
+        run: cargo build --release --locked
+      - name: Restore (locked to packages.lock.json)
+        run: dotnet restore windows/Passthrough.Windows.sln --locked-mode
+      - name: Code-signing certificate (optional)
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+        run: |
+          if (-not $env:WINDOWS_SIGN_PFX_BASE64) {
+            Write-Output '::warning::The Windows installer is unsigned (no WINDOWS_SIGN_PFX_BASE64): SmartScreen will warn before it runs. See docs/RELEASING.md.'
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_BASE64))
+          "PASSTHROUGH_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+      - name: Build the self-contained folder
+        shell: pwsh
+        env:
+          PASSTHROUGH_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+        run: ./scripts/build-windows.ps1 -Output windows/artifacts/Passthrough
+      - name: Build the installer
+        shell: pwsh
+        env:
+          PASSTHROUGH_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: ./scripts/build-windows-installer.ps1 -Version $env:VERSION -Url $env:REPOSITORY_URL
+      - name: Install, check and uninstall it (the runner is elevated)
+        shell: pwsh
+        run: ./windows/tests/installer-round-trip.ps1 -Setup (Get-ChildItem windows/artifacts/installer -Filter 'Passthrough-*-Setup.exe' | Select-Object -First 1).FullName
+      - name: Remove the certificate
+        if: always()
+        shell: pwsh
+        run: Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $env:RUNNER_TEMP 'sign.pfx')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: |
+            windows/artifacts/installer/Passthrough-*-Setup.exe
+            windows/artifacts/installer/Passthrough-*-Setup.exe.sha256
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    needs: [version, mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Notes
+        run: |
+          cd dist
+          ls -l
+          {
+            echo "## Download"
+            echo
+            if ls Passthrough-*.dmg > /dev/null 2>&1; then
+              echo "* **Mac** (Apple silicon, macOS 14.5 or later): \`$(ls Passthrough-*.dmg)\`. Open it and drag Passthrough to Applications."
+            else
+              echo "* **Mac**: not in this release (Developer ID signing isn't set up yet). Build it from source: README > Install."
+            fi
+            echo "* **Windows** (10 1809 or later, x64): \`$(ls Passthrough-*-Setup.exe)\`. Run it; Remote access asks for an administrator once."
+            echo
+            echo "The phones and the computers update together: use the iPhone and Android apps built from this same release."
+            echo
+            echo "### SHA-256"
+            echo
+            echo '```'
+            cat ./*.sha256
+            echo '```'
+          } > ../notes.md
+      - name: Create or update the draft
+        run: |
+          if draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            # Only a draft's files are replaced: a published release's downloads never change under people.
+            if [ "$draft" != "true" ]; then
+              echo "::error::$TAG is already published; make a new version instead."
+              exit 1
+            fi
+            gh release upload "$TAG" dist/* --clobber
+            # The new files have new checksums: the notes are rewritten to match (with the change list made again).
+            gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" --jq .body > generated.md
+            { cat notes.md; echo; cat generated.md; } > full-notes.md
+            gh release edit "$TAG" --notes-file full-notes.md
+          else
+            gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" --title "Passthrough $VERSION" \
+              --notes-file notes.md --generate-notes
+          fi

@@ -8,6 +8,15 @@ the **Before you rebuild** notes first. The Mac and phone apps update together.
 
 ### Before you rebuild
 
+* **Downloads for the Mac and Windows.** Pushing a `v<version>` tag (or running
+  *Actions ▸ Release*) builds `Passthrough-<version>.dmg` (Developer ID,
+  notarized; `scripts/release-mac.sh`) and `Passthrough-<version>-Setup.exe`
+  (`windows/installer/Passthrough.iss`) onto a draft GitHub release. The Mac
+  download needs a paid team's Developer ID set up first, and never carries a
+  push key; the Windows installer can be signed with an optional certificate.
+  Setup and what each does: [docs/RELEASING.md](docs/RELEASING.md). Building
+  from source is unchanged, except that the Mac app's version now comes from
+  `MARKETING_VERSION` (1.0.0) instead of a fixed 1.0.
 * **Windows: Remote access now runs as a background service, and needs a
   self-contained build.** Build with `scripts/build-windows.ps1` and run
   `Passthrough.exe` from `windows/artifacts/Passthrough`. Turning Remote
@@ -562,6 +571,13 @@ these steps as written and check each one before building.
 * **Sharing a Mac with a PC no longer needs Windows Hello set up.** A PC whose account had no Hello PIN didn't tell phones it could keep access to other computers, so *Share with another computer…* failed on the iPhone with "needs the latest Passthrough", and setting up a PIN only helped after Passthrough was restarted. Now every PC can keep it: behind Windows Hello when the PC has it, and otherwise behind the account's Windows password, which Windows' own prompt asks for before *Your computers* opens and before a screen window, at most once in five minutes. Nothing of the password is kept. The flyout now stays open while Windows asks. Without Hello, a program already running as you could read the stored access; with Hello it can't.
 
 * **A Mac's screen on a PC: the app closed as soon as the picture started.** The viewer listed the PC's monitors in a way Windows' projection can't enumerate, which threw on the window's thread and ended the whole app with nothing in the log. The monitors are now read by index, and anything thrown while the picture is being shown is logged and closes only that window, with a sentence.
+
+### Fixed (Windows: reaching a computer whose address changed, or from another network)
+
+* **A Mac whose address changed could not be reached from a PC, at home or away.** The window said "Couldn't reach … Check that it's awake and Remote Shell is on there" while the Mac was awake and listening. Two things were wrong:
+  * On the same network, the PC dialled only the addresses saved when the Mac was shared with it. A Mac that got another address from its router was never looked for. The PC now also looks the computer up by the name it advertises on the network, beside the other attempts, and dials the address it has now. Only the computer with the saved certificate is let in, as before.
+  * From anywhere else, the path through the relay never worked for a computer saved with addresses: they were handed to iroh, which refuses a dial that names an address without a port, so the attempt ended at once. They are now left out, as on the iPhone. And, as the iPhone and Android do, the PC tries n0's other public relays beside the one the computer last named (1.5 s later; the first that answers carries on), so a Mac that moved to another region is found. A custom relay is still the only one tried.
+* A connection that failed on every path with a network error was logged as "no connection (clean)", as if the computer had hung up. The log now says the kind of error and its number, the reason when the computer refuses the screen, and when a computer was found at an address it wasn't saved with or on another relay (never the address or the relay).
 
 ### Fixed (Windows: a PC's screen through a relay)
 
