@@ -143,6 +143,19 @@ these steps as written and check each one before building.
    Mac (it reads *Ready*), turn on *Settings › Notifications › Tell me when a
    shell needs me* on the iPhone, and click *Send Test Notification*.
 
+### Fixed (Mac: the pairing code was slow to show)
+
+* **A phone's pairing code shows within seconds.** When the phone on the
+  cable wasn't answering yet (its app not open, the cable just plugged in, or
+  the phone had removed this Mac), the Mac waited 10 s, doubling to 2
+  minutes, and on an idle Mac only looked every 10 s, so a code could take a
+  minute to appear. Plugging in still tries at once; after that the Mac tries
+  again after 1, 2 and 3 s, every 5 s for about a minute, then every 30 s.
+  Errors only the user can fix (a pairing that can't be proved, a version
+  mismatch) still back off to 2 minutes, a phone with its app closed adds
+  one log line rather than one every few seconds, and a pairing that lost
+  its channel says why when the code comes back.
+
 ### Added
 
 * **Mac: Sharp Text for a PC's screen.** The PC Screen window asked Windows
