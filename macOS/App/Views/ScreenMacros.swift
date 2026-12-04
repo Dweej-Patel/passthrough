@@ -30,6 +30,17 @@ final class MacMacroStore: ObservableObject {
     }
 
     func restoreStarters() { macros = MacMacro.starters }
+
+    /// The macro with `id`, found again on every read and write rather than held by index: an editor still committing
+    /// as its macro is removed then writes nowhere instead of past the end of the list (a crash of the whole app).
+    func binding(for id: MacMacro.ID, shown: MacMacro) -> Binding<MacMacro> {
+        Binding(
+            get: { self.macros.first(where: { $0.id == id }) ?? shown },
+            set: { changed in
+                guard let index = self.macros.firstIndex(where: { $0.id == id }) else { return }
+                self.macros[index] = changed
+            })
+    }
 }
 
 // MARK: - In the screen window
@@ -189,9 +200,9 @@ struct MacrosSettings: View {
                 }
                 .frame(width: 180)
                 Divider()
-                if let index = store.macros.firstIndex(where: { $0.id == selection }) {
-                    MacroEditor(macro: $store.macros[index])
-                        .id(store.macros[index].id)
+                if let id = selection, let shown = store.macros.first(where: { $0.id == id }) {
+                    MacroEditor(macro: store.binding(for: id, shown: shown))
+                        .id(id)
                 } else {
                     Text(store.macros.isEmpty ? "Add a macro with +." : "Choose a macro to change it.")
                         .foregroundStyle(.secondary)
@@ -226,7 +237,11 @@ private struct MacroEditor: View {
                 ForEach($macro.steps.indices, id: \.self) { index in
                     HStack(alignment: .firstTextBaseline) {
                         Text("\(index + 1).").monospacedDigit().foregroundStyle(.secondary)
-                        StepEditor(step: $macro.steps[index])
+                        // By index, checked on every read and write: a text field still committing as its step is
+                        // removed (the last one) would otherwise write past the end and crash the app.
+                        StepEditor(step: Binding(
+                            get: { macro.steps.indices.contains(index) ? macro.steps[index] : .wait(milliseconds: 0) },
+                            set: { if macro.steps.indices.contains(index) { macro.steps[index] = $0 } }))
                         Spacer(minLength: 4)
                         Menu {
                             Button("Move Up") { macro.steps.swapAt(index, index - 1) }.disabled(index == 0)
