@@ -39,9 +39,10 @@ final class PendingLinks: ObservableObject {
 
 struct KeepMacAwakeIntent: AppIntent {
     static let title: LocalizedStringResource = "Keep Mac awake"
-    // Literals: the App Intents metadata is read at build time.
+    // Literals: the App Intents metadata is read at build time. The App Store
+    // refuses an intent description with "Mac" in it (upload error 90626).
     #if PT_REMOTE
-    static let description = IntentDescription("Opens Passthrough Remote and turns on Keep awake on your Mac.")
+    static let description = IntentDescription("Opens Passthrough Remote and turns on Keep awake on your computer.")
     #else
     static let description = IntentDescription("Opens Passthrough and turns on Keep awake on your Mac.")
     #endif
@@ -57,7 +58,7 @@ struct MacVPNOnIntent: AppIntent {
     static let title: LocalizedStringResource = "Turn on Mac VPN"
     // Literals: the App Intents metadata is read at build time.
     #if PT_REMOTE
-    static let description = IntentDescription("Opens Passthrough Remote and turns on your Mac's VPN.")
+    static let description = IntentDescription("Opens Passthrough Remote and turns on your computer's VPN.")
     #else
     static let description = IntentDescription("Opens Passthrough and turns on your Mac's VPN.")
     #endif
