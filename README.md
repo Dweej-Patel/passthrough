@@ -309,6 +309,6 @@ Passthrough is a small project with one maintainer. Open pull requests against *
 
 Passthrough is free and open source, released under the [Apache License 2.0](LICENSE). If you share it or build on it, the license requires you to keep the [NOTICE](NOTICE) file with your copy; please also credit **Passthrough by Dweej Patel** with a link back here. Versions up to 1.1.0 were released under the MIT License.
 
-**Credits:** created by [Dweej Patel](https://github.com/Dweej-Patel), with contributions from Michael Kestenbaum and Scott A. Soifer.
+**Credits:** created by [Dweej Patel](https://github.com/Dweej-Patel), with contributions from [Michael Kestenbaum](https://github.com/MichaelKestenbaum) and [Scott A. Soifer](https://github.com/scottsoif).
 
 <sup>If it saved your day (or your data plan), <a href="https://buymeacoffee.com/dwepat">buy me a coffee</a> ☕</sup>
