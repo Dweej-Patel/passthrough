@@ -7,7 +7,7 @@ Internet over the cable, a Mac that stays awake while you're gone, its shell and
   <a href="https://github.com/Dweej-Patel/passthrough/releases/latest"><img src="https://img.shields.io/github/v/release/Dweej-Patel/passthrough?style=for-the-badge&logo=github&logoColor=white&label=release&color=1793D1" alt="Latest release"></a>
   <a href="https://github.com/Dweej-Patel/passthrough/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Dweej-Patel/passthrough/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI" alt="CI on main"></a>
   <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20iOS%20%7C%20Android%20%7C%20Windows-555?style=for-the-badge" alt="macOS, iOS, Android and Windows">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Dweej-Patel/passthrough?style=for-the-badge&color=blue" alt="Apache 2.0 License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue?style=for-the-badge" alt="Apache 2.0 License"></a>
   <a href="https://buymeacoffee.com/dwepat"><img src="https://img.shields.io/badge/buy%20me%20a%20coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
 </p>
 
