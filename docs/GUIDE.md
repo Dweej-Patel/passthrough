@@ -594,4 +594,4 @@ Passthrough is free and open source. If it saved your day (or your data plan), y
 
 ## Licence
 
-Passthrough is released under the [MIT License](../LICENSE). The vendored engines (hev-socks5-tunnel, lwIP, wireguard-go, OpenVPN, and FreeRDP with OpenSSL for a PC's screen) keep their own licences; see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+Passthrough is released under the [Apache License 2.0](../LICENSE); keep [NOTICE](../NOTICE) with any copy or work based on it. The vendored engines (hev-socks5-tunnel, lwIP, wireguard-go, OpenVPN, and FreeRDP with OpenSSL for a PC's screen) keep their own licences; see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
