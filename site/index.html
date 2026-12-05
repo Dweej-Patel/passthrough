@@ -212,9 +212,10 @@
   .term[hidden] { display: none; }
   .term-bar { display: flex; align-items: center; gap: 7px; padding: 9px 12px; background: #0d1a15; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
   .lights { display: inline-flex; gap: 7px; }
-  .light { width: 13px; height: 13px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; font: 700 10px/13px system-ui, sans-serif; color: transparent; text-align: center; }
+  .light { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; }
+  .light svg { width: 9px; height: 9px; fill: none; stroke: rgba(0,0,0,.55); stroke-width: 1.4; stroke-linecap: round; opacity: 0; }
   .light.red { background: #ff5f57; } .light.yellow { background: #febc2e; } .light.green { background: #28c840; }
-  .lights:hover .light, .light:focus-visible { color: rgba(0,0,0,.6); }
+  .lights:hover .light svg, .light:focus-visible svg { opacity: 1; }
   .term { transition: width .25s ease, height .25s ease, right .25s ease, bottom .25s ease; }
   .term.min .term-out, .term.min .term-line { display: none; }
   .term.min { width: 260px; cursor: pointer; }
@@ -435,7 +436,7 @@
 <button class="eggs" id="eggs" hidden aria-label="Easter eggs found"></button>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="term" id="term" role="dialog" aria-label="Terminal" hidden>
-  <div class="term-bar"><span class="lights"><button class="light red" id="term-red" aria-label="Close the terminal">×</button><button class="light yellow" id="term-yellow" aria-label="Minimize the terminal">−</button><button class="light green" id="term-green" aria-label="Make the terminal bigger">+</button></span><span id="term-title">you@passthrough ~ zsh</span></div>
+  <div class="term-bar"><span class="lights"><button class="light red" id="term-red" aria-label="Close the terminal"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 3 L7 7 M7 3 L3 7"/></svg></button><button class="light yellow" id="term-yellow" aria-label="Minimize the terminal"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 5 H7.5"/></svg></button><button class="light green" id="term-green" aria-label="Make the terminal bigger"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2.5 V7.5 M2.5 5 H7.5"/></svg></button></span><span id="term-title">you@passthrough ~ zsh</span></div>
   <div class="term-out" id="term-out"></div>
   <label class="term-line"><span aria-hidden="true">$</span><span class="sr">Command</span><input id="term-in" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
 </div>
@@ -814,7 +815,7 @@
     'vpn off': function () { vpn = false; $('kill').click(); return '🛡️ VPN dropped. The kill switch caught it.'; },
     coffee: function () {
       egg('coffee', '☕ Coffee rain! (Your keyboard is fine. Probably.)'); rain(['☕'], 30);
-      return '      ( (\n       ) )\n    ........\n    |      |]\n    \\      /\n     `----´\nBrewing… Real coffee: https://buymeacoffee.com/dwepat';
+      return '     ( (\n      ) )\n   ........\n   |      |]\n   \\      /\n    `----\'\nBrewing… Real coffee: https://buymeacoffee.com/dwepat';
     },
     credits: function () { return 'Passthrough by Dweej Patel,\nwith Michael Kestenbaum and Scott A. Soifer.\nSource: https://github.com/' + REPO; },
     eggs: function () { return 'Found ' + count() + ' of ' + total + ': ' + (Object.keys(EGGS).filter(function (k) { return found[k]; }).map(function (k) { return EGGS[k]; }).join(', ') || 'none yet') + '.'; },
