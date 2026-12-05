@@ -4,7 +4,7 @@ What changed between builds, with anything you must do when you rebuild and
 reinstall. There are no signed releases: everyone builds from source, so read
 the **Before you rebuild** notes first. The Mac and phone apps update together.
 
-## Unreleased
+## 1.2.0
 
 ### Before you rebuild
 
