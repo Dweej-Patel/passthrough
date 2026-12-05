@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Passthrough: your phone and computers, one little network</title>
+<meta name="description" content="Internet from your phone over the cable, Macs that stay awake, shells and screens from your phone, and screens and clipboards between your computers. Download for Mac and Windows.">
+<meta property="og:title" content="Passthrough">
+<meta property="og:description" content="Your phone and computers, one little network. Download for Mac and Windows.">
+<meta property="og:image" content="images/icon.png">
+<meta name="theme-color" content="#08140f">
+<link rel="icon" type="image/png" href="images/favicon.png">
+<link rel="apple-touch-icon" href="images/icon.png">
+<style>
+  :root {
+    --bg: #08140f; --surface: #0f1f19; --surface-2: #15291f; --line: #23413a;
+    --text: #ecf5f0; --muted: #a9c0b5; --mint: #5ee6b0; --ink: #03231a;
+    --amber: #f7c873; --pink: #ff9ec7; --radius: 20px;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body { margin: 0; overflow-x: hidden; background-color: var(--bg); color: var(--text);
+         font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", system-ui, Roboto, sans-serif;
+         -webkit-font-smoothing: antialiased; transition: filter .4s ease; }
+  body.killed { filter: grayscale(1) brightness(.75); }
+  a { color: var(--mint); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; border-radius: 8px; }
+  button { font: inherit; color: inherit; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ── Top bar ─────────────────────────────── */
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; cursor: pointer; font-weight: 800; font-size: 19px; color: var(--text); }
+  .brand img { width: 36px; height: 36px; border-radius: 9px; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+  .brand:hover img { transform: rotate(-8deg) scale(1.06); }
+  .brand.spin img { animation: spin 1s cubic-bezier(.5,0,.3,1.4); }
+  @keyframes spin { to { transform: rotate(720deg) scale(1.1); } }
+  .top nav { display: flex; gap: 20px; font-size: 15px; }
+  .top nav a { color: var(--muted); }
+  .top nav a:hover { color: var(--text); }
+  .late { display: inline-block; font-size: 13px; color: var(--amber); background: rgba(247,200,115,.1); padding: 3px 11px; border-radius: 99px; margin: 0 0 14px; }
+
+  /* ── Hero ────────────────────────────────── */
+  .hero { display: grid; grid-template-columns: 5fr 7fr; align-items: center; gap: 0; padding: 10px 0 0; }
+  h1 { font-size: clamp(42px, 5.4vw, 70px); letter-spacing: -.035em; line-height: .98; margin: 0; }
+  h1 em { font-style: normal; color: var(--mint); display: inline-block; transform: rotate(-3deg); }
+  .lede { color: var(--muted); font-size: 19px; max-width: 470px; margin: 18px 0 26px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; background: var(--mint); color: var(--ink);
+         font-weight: 800; font-size: 19px; padding: 16px 30px; border-radius: 16px; min-width: 250px;
+         box-shadow: 0 6px 0 #2fae7f, 0 14px 26px rgba(0,0,0,.4); transition: transform .08s ease, box-shadow .08s ease, filter .15s ease; }
+  .btn:hover { text-decoration: none; filter: brightness(1.05); transform: translateY(-1px); }
+  .btn:active { transform: translateY(5px); box-shadow: 0 1px 0 #2fae7f, 0 6px 14px rgba(0,0,0,.35); }
+  .btn svg { width: 21px; height: 21px; flex: none; }
+  .btn.ghost { background: var(--surface-2); color: var(--text); box-shadow: 0 6px 0 #0a1712, 0 14px 26px rgba(0,0,0,.35); border: 1px solid var(--line); }
+  .meta { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
+  .also { font-size: 15px; margin: 10px 0 0; color: var(--muted); }
+
+  /* ── The mesh ────────────────────────────── */
+  .stage { position: relative; height: 600px; perspective: 1400px; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+  .stage:active { cursor: grabbing; }
+  .stage img, .stage svg { -webkit-user-drag: none; user-drag: none; pointer-events: auto; }
+  .stage .links { pointer-events: none; }
+  .links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .links path { fill: none; stroke-linecap: round; transition: opacity .25s ease; }
+  .links .ph { stroke: var(--mint); } .links .pc { stroke: var(--amber); } .links .hs { stroke: var(--pink); }
+  .links .rail { stroke-width: 2; opacity: .2; }
+  .links .tail { stroke-width: 7; opacity: .22; stroke-dasharray: 46 194; animation: comet 2.4s linear infinite; }
+  .links .head { stroke-width: 6; stroke-dasharray: 7 233; animation: comet 2.4s linear infinite; stroke: #fff; }
+  .links .head.ph { stroke: #c9fbe6; } .links .head.pc { stroke: #fff1cf; } .links .head.hs { stroke: #ffe0ee; }
+  @keyframes comet { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -240; } }
+  .links .hot.rail { opacity: .6; stroke-width: 3; }
+  .links .hot.tail { opacity: .5; }
+  .links .hot.tail, .links .hot.head { animation-duration: .9s; }
+  .links .dim { opacity: .05; }
+  .links .dim.head { opacity: .15; }
+
+  .rig { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d;
+         transform: scale(.86) rotateX(var(--rx,8deg)) rotateY(var(--ry,-22deg)); }
+  .phone { position: absolute; left: -110px; top: -220px; width: 220px; height: 440px; transform-style: preserve-3d; transition: transform .8s cubic-bezier(.4,1.4,.5,1); cursor: pointer; }
+  .flipped .phone { transform: rotateY(180deg); }
+  .f { position: absolute; backface-visibility: hidden; }
+  .front { inset: 0; border-radius: 36px; background: #050c09; padding: 9px; transform: translateZ(12px); box-shadow: inset 0 0 0 3px #2d5a4a; }
+  .front img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 28px; }
+  .back { inset: 0; border-radius: 36px; background: #0c3a2b; transform: rotateY(180deg) translateZ(12px); box-shadow: inset 0 0 0 3px #2d5a4a; }
+  .side, .seg { background-image: linear-gradient(90deg,rgba(0,0,0,.28),rgba(255,255,255,.14) 45%,rgba(255,255,255,.14) 55%,rgba(0,0,0,.28)); }
+  .s-t, .s-b { background-image: linear-gradient(180deg,rgba(0,0,0,.28),rgba(255,255,255,.14) 45%,rgba(255,255,255,.14) 55%,rgba(0,0,0,.28)); }
+  .s-l { top: 36px; bottom: 36px; left: -12px; width: 24px; transform: rotateY(-90deg); }
+  .s-r { top: 36px; bottom: 36px; right: -12px; width: 24px; transform: rotateY(90deg); }
+  .s-t { left: 36px; right: 36px; top: -12px; height: 24px; transform: rotateX(90deg); }
+  .s-b { left: 36px; right: 36px; bottom: -12px; height: 24px; transform: rotateX(-90deg); }
+  #corners { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; }
+  .seg { position: absolute; left: -12px; width: 24px; backface-visibility: hidden; }
+  .btn-side { position: absolute; left: 6px; width: 12px; border-radius: 6px; background: rgba(255,255,255,.16); box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+  .port { position: absolute; top: 6px; left: 50%; width: 40px; height: 12px; margin-left: -20px; border-radius: 6px; background: #050c09; }
+  .camera { position: absolute; left: 20px; top: 20px; width: 68px; height: 68px; border-radius: 18px; background: #10261e; box-shadow: inset 0 0 0 2px #2d5a4a; }
+  .camera i { position: absolute; width: 24px; height: 24px; border-radius: 50%; background: #050c09; box-shadow: inset 0 0 0 4px #24493c; }
+  .sticker { position: absolute; font-weight: 800; font-size: 15px; border-radius: 12px; padding: 7px 11px; cursor: pointer; box-shadow: 0 3px 0 rgba(0,0,0,.25); transition: transform .5s cubic-bezier(.5,0,.7,1), opacity .5s ease; }
+  .sticker.peeled { transform: translate(40px,260px) rotate(70deg) !important; opacity: 0; }
+  .secret { position: absolute; left: 24px; right: 24px; top: 250px; text-align: center; color: var(--muted); font: 600 14px/1.45 var(--mono); opacity: 0; transition: opacity .4s ease .3s; }
+  .all-peeled .secret { opacity: 1; }
+
+  .node { position: absolute; left: 0; top: 0; cursor: pointer;
+          transform: translate3d(var(--x),var(--y),var(--z)) rotateY(calc(var(--ry,-22deg) * -1)) rotateX(calc(var(--rx,8deg) * -1)); }
+  .node .bob { position: absolute; left: -64px; top: -50px; width: 128px; animation: bob 4.5s ease-in-out infinite; }
+  .node .card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 12px 10px 10px;
+                box-shadow: 0 12px 26px rgba(0,0,0,.45); transition: transform .25s cubic-bezier(.3,1.8,.5,1), border-color .2s ease; }
+  .node:hover .card { transform: scale(1.08) rotate(-2deg); border-color: var(--mint); }
+  .node .card::after { content: ""; position: absolute; inset: -2px; border-radius: 20px; border: 2px solid var(--mint); opacity: 0; pointer-events: none; }
+  .node.ping .card::after { animation: ping .7s ease-out; }
+  @keyframes ping { from { transform: scale(1); opacity: .9; } to { transform: scale(1.5); opacity: 0; } }
+  .node svg { width: 56px; height: 40px; display: block; }
+  .node b { font-size: 13px; font-weight: 700; white-space: nowrap; }
+  @keyframes bob { 50% { transform: translateY(-10px); } }
+  .legend { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; color: var(--muted); font-size: 14px; margin: -6px 0 0; }
+  .legend i { display: inline-block; width: 22px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 8px; }
+  .tip { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); background: #fff; color: #10241c; font-weight: 700; font-size: 15px; padding: 11px 16px; border-radius: 14px; max-width: 92%; width: max-content; text-align: center;
+         opacity: 0; transition: opacity .2s ease; pointer-events: none; z-index: 3; }
+  .tip.show { opacity: 1; }
+  .paused *, .paused .links path { animation-play-state: paused !important; }
+  .hint { color: var(--muted); font-size: 13px; font-style: italic; text-align: center; margin: 12px 0 0; }
+
+  /* ── Sections ────────────────────────────── */
+  h2.section { font-size: clamp(28px, 4vw, 40px); letter-spacing: -0.02em; margin: 110px 0 6px; text-align: center; }
+  .section-sub { text-align: center; color: var(--muted); margin: 0 0 28px; font-size: 17px; }
+
+  /* ── Download chooser ────────────────────── */
+  .chooser { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; }
+  .chooser button { background: var(--surface); border: 1px solid var(--line); border-radius: 99px; padding: 10px 18px; cursor: pointer; font-weight: 650; color: var(--muted); transition: transform .15s ease; }
+  .chooser button:hover { color: var(--text); transform: translateY(-1px); }
+  .chooser button[aria-selected="true"] { background: var(--mint); border-color: var(--mint); color: var(--ink); }
+  .chooser .you { font-size: 11px; font-weight: 800; margin-left: 6px; opacity: .75; }
+  .panel { max-width: 860px; margin: 0 auto; }
+  .panel[hidden] { display: none; }
+  .dl { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 30px 28px 26px; text-align: center; }
+  .dl h3 { font-size: 22px; margin: 0 0 4px; }
+  .dl .req { color: var(--muted); font-size: 15px; margin: 0 0 20px; }
+  .dl .meta a { color: var(--mint); }
+  .sticker-badge { position: absolute; top: -14px; right: -8px; transform: rotate(8deg); background: var(--amber); color: #2b1d00; font-weight: 800; font-size: 13px; padding: 5px 11px; border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .note { text-align: left; font-size: 15px; color: var(--muted); background: var(--surface-2); border-radius: 12px; padding: 13px 15px; margin: 20px 0 0; }
+  .note b { color: var(--text); font-weight: 650; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .pair .dl { text-align: left; display: flex; flex-direction: column; }
+  .pair .dl .btn { min-width: 0; align-self: flex-start; }
+  .pair .spacer { flex: 1; }
+  .label { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .02em; padding: 3px 10px; border-radius: 99px; margin: 0 0 10px; align-self: flex-start; }
+  .label.store { background: rgba(94,230,176,.14); color: var(--mint); }
+  .label.src { background: rgba(247,200,115,.14); color: var(--amber); }
+  .compare { width: 100%; border-collapse: collapse; margin: 18px 0 0; font-size: 15px; }
+  .compare th, .compare td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: center; }
+  .compare th:first-child, .compare td:first-child { text-align: left; }
+  .compare thead th { color: var(--muted); font-weight: 650; font-size: 13px; }
+  .yes { color: var(--mint); font-weight: 800; } .no { color: var(--muted); }
+  .first { text-align: center; color: var(--muted); font-size: 14px; margin: 18px 0 0; }
+
+  /* ── Features ────────────────────────────── */
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .feature { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; transition: transform .2s ease; }
+  .feature:hover { transform: translateY(-3px) rotate(-.5deg); }
+  .feature:nth-child(even):hover { transform: translateY(-3px) rotate(.5deg); }
+  .feature .emoji { font-size: 28px; line-height: 1; display: inline-block; transition: transform .3s cubic-bezier(.3,1.8,.5,1); }
+  .feature:hover .emoji { transform: rotate(-12deg) scale(1.2); }
+  .feature h3 { font-size: 17px; margin: 10px 0 4px; }
+  .feature p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .shots { display: flex; justify-content: center; align-items: flex-start; gap: 26px; margin: 72px 0 0; flex-wrap: wrap; }
+  .shot { margin: 0; background: #f4efe4; padding: 10px 10px 12px; border-radius: 6px; box-shadow: 0 18px 40px rgba(0,0,0,.45); transition: transform .3s ease; }
+  .shot:nth-child(1) { transform: rotate(-4deg); }
+  .shot:nth-child(2) { transform: rotate(2.5deg) translateY(18px); }
+  .shot:nth-child(3) { transform: rotate(-2deg) translateY(6px); }
+  .shot:hover { transform: rotate(0) scale(1.03); }
+  .shot img { display: block; height: auto; border-radius: 3px; }
+  .shot figcaption { color: #3a3a34; font-size: 14px; text-align: center; margin: 9px 0 0; font-family: "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive; }
+
+  .faq { max-width: 760px; margin: 0 auto; }
+  .faq details { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 18px; margin: 0 0 10px; }
+  .faq summary { cursor: pointer; font-weight: 650; padding: 12px 0; list-style: none; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::before { content: "+"; display: inline-block; width: 22px; color: var(--mint); font-weight: 800; transition: transform .2s ease; }
+  .faq details[open] summary::before { transform: rotate(45deg); }
+  .faq details p { margin: 0 0 14px 22px; color: var(--muted); }
+
+  footer { margin: 100px 0 0; padding: 28px 0 90px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 14px; }
+  .foot-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+  .toys { display: flex; align-items: center; gap: 14px; }
+  .switch { display: inline-flex; align-items: center; gap: 9px; background: none; border: 0; padding: 0; cursor: pointer; color: var(--muted); font-size: 14px; }
+  .switch .track { width: 40px; height: 24px; border-radius: 99px; background: var(--mint); position: relative; transition: background .2s ease; }
+  .switch .track::after { content: ""; position: absolute; top: 3px; left: 19px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .2s ease; }
+  .switch[aria-checked="false"] .track { background: #4a5c55; }
+  .switch[aria-checked="false"] .track::after { left: 3px; }
+  .term-btn { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px; font-family: var(--mono); font-size: 13px; color: var(--mint); cursor: pointer; }
+  .whisper { margin: 18px 0 0; font-size: 13px; }
+
+  /* ── Toys ────────────────────────────────── */
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 140%); background: #fff; color: #10241c; font-weight: 650; font-size: 15px;
+           padding: 12px 18px; border-radius: 14px; box-shadow: 0 14px 40px rgba(0,0,0,.4); max-width: min(92vw, 540px); text-align: center; z-index: 50;
+           opacity: 0; visibility: hidden; transition: transform .35s cubic-bezier(.3,1.5,.5,1), opacity .2s ease, visibility 0s linear .35s; }
+  .toast.show { transform: translate(-50%, 0); opacity: 1; visibility: visible; transition: transform .35s cubic-bezier(.3,1.5,.5,1), opacity .2s ease; }
+  .eggs { position: fixed; left: 16px; bottom: 16px; z-index: 40; background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px;
+          padding: 6px 12px; font-size: 14px; font-weight: 650; cursor: pointer; color: var(--text); animation: pop .5s cubic-bezier(.3,1.8,.5,1); }
+  .eggs[hidden] { display: none; }
+  @keyframes pop { from { transform: scale(0); } }
+  .drop { position: fixed; top: -40px; z-index: 45; pointer-events: none; animation: fall linear forwards; }
+  @keyframes fall { to { transform: translateY(calc(100vh + 80px)) rotate(var(--r, 0deg)); } }
+  .burst { position: fixed; z-index: 45; pointer-events: none; width: 9px; height: 9px; border-radius: 3px; background: var(--mint); animation: burst .8s ease-out forwards; }
+  @keyframes burst { to { transform: translate(var(--dx), var(--dy)) rotate(200deg); opacity: 0; } }
+  .term { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: min(560px, calc(100vw - 32px)); background: #050c09; border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+          box-shadow: 0 24px 60px rgba(0,0,0,.55); font-family: var(--mono); font-size: 14px; }
+  .term[hidden] { display: none; }
+  .term-bar { display: flex; align-items: center; gap: 7px; padding: 9px 12px; background: #0d1a15; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .lights { display: inline-flex; gap: 7px; }
+  .light { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; }
+  .light svg { width: 9px; height: 9px; fill: none; stroke: rgba(0,0,0,.55); stroke-width: 1.4; stroke-linecap: round; opacity: 0; }
+  .light.red { background: #ff5f57; } .light.yellow { background: #febc2e; } .light.green { background: #28c840; }
+  .lights:hover .light svg, .light:focus-visible svg { opacity: 1; }
+  .term { transition: width .25s ease, height .25s ease, right .25s ease, bottom .25s ease; }
+  .term.min .term-out, .term.min .term-line { display: none; }
+  .term.min { width: 260px; cursor: pointer; }
+  .term.big { right: 4vw; bottom: 4vh; width: 92vw; }
+  .term.big .term-out { height: calc(86vh - 90px); }
+  #term-title { margin-left: 8px; }
+  .term-bar button { margin-left: auto; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+  .term-out { height: 260px; overflow-y: auto; padding: 12px 14px 4px; white-space: pre-wrap; color: #c9f5e2; }
+  .term-out .cmd { color: var(--mint); } .term-out .err { color: var(--pink); }
+  .term-line { display: flex; gap: 8px; padding: 4px 14px 14px; color: var(--mint); }
+  .term-line input { flex: 1; background: none; border: 0; color: #fff; font: inherit; outline: none; }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; text-align: center; }
+    .lede { margin-left: auto; margin-right: auto; }
+    .stage { height: 520px; }
+    .rig { transform: scale(.66) rotateX(var(--rx,8deg)) rotateY(var(--ry,-22deg)); }
+    .features, .pair { grid-template-columns: 1fr; }
+    .top nav { display: none; }
+  }
+  @media (max-width: 520px) { .stage { height: 440px; } .rig { transform: scale(.54) rotateX(var(--rx,8deg)) rotateY(var(--ry,-22deg)); } .btn { min-width: 0; width: 100%; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <button class="brand" id="brand" aria-label="Passthrough. The icon likes being clicked."><img src="images/icon.png" alt="" width="36" height="36"><span>Passthrough</span></button>
+    <nav aria-label="Sections"><a href="#download">Download</a><a href="#features">Features</a><a href="#faq">FAQ</a><a href="https://github.com/Dweej-Patel/passthrough">GitHub</a></nav>
+  </div>
+
+  <section class="hero">
+    <div>
+      <div id="late" hidden><span class="late">🌙 Up late? So is your Mac, probably.</span></div>
+      <h1>Your phone and computers, <em>one</em> little network.</h1>
+      <p class="lede">Internet from your phone over the cable, Macs that stay awake, shells and screens from your phone, and screens and clipboards between your computers. Plus a VPN with a kill switch.</p>
+      <a class="btn" id="hero-btn" href="#download">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></svg>
+        <span id="hero-label">Download Passthrough</span>
+      </a>
+      <p class="meta" id="hero-meta">Free for Mac and Windows.</p>
+      <p class="also" id="hero-also"><a href="#download">Other systems</a> · <a href="https://apps.apple.com/app/passthrough-remote/id6843107959">iPhone &amp; iPad on the App Store</a></p>
+    </div>
+    <div>
+      <div class="stage" id="stage" aria-hidden="true">
+        <svg class="links" id="links"></svg>
+        <div class="rig" id="rig" style="--ry:-22deg">
+          <div class="phone" id="phone">
+            <div class="f front"><img src="images/iphone-mac-dark.png" alt="" draggable="false"></div>
+            <div class="f back">
+              <div class="camera"><i style="left:7px;top:7px"></i><i style="right:7px;top:7px"></i><i style="left:7px;bottom:7px"></i></div>
+              <div class="secret">you peeled them all.<br>you monster.</div>
+              <span class="sticker" style="left:104px;top:34px;background:var(--amber);color:#2b1d00;transform:rotate(9deg)">made with ☕</span>
+              <span class="sticker" style="left:24px;top:132px;background:var(--pink);color:#3a0d22;transform:rotate(-7deg)">PACKETS 4 LIFE</span>
+              <span class="sticker" style="left:52px;top:208px;background:var(--mint);color:var(--ink);transform:rotate(4deg)">no Wi-Fi? no problem</span>
+              <span class="sticker" style="left:34px;top:300px;background:#fff;color:#10241c;transform:rotate(-12deg)">I ♥ my mesh</span>
+              <span class="sticker" style="left:110px;top:362px;background:#b9a7ff;color:#1d1240;transform:rotate(8deg)">sudo ☕</span>
+            </div>
+            <div class="f side s-l"><i class="btn-side" style="top:64px;height:24px"></i><i class="btn-side" style="top:108px;height:44px"></i><i class="btn-side" style="top:160px;height:44px"></i></div>
+            <div class="f side s-r"><i class="btn-side" style="top:120px;height:68px"></i></div>
+            <div class="f side s-t"></div>
+            <div class="f side s-b"><i class="port"></i></div>
+            <div id="corners"></div>
+          </div>
+          <div class="node" id="n-macbook" style="--x:-245px;--y:-150px;--z:40px"><div class="bob" style="animation-delay:-1s"><div class="card">
+            <svg viewBox="0 0 56 40" fill="none" stroke="#5ee6b0" stroke-width="3" stroke-linejoin="round"><rect x="10" y="4" width="36" height="24" rx="3"/><path d="M4 33 H52 L49 37 H7 Z"/></svg><b>MacBook</b></div></div></div>
+          <div class="node" id="n-mini" style="--x:240px;--y:-185px;--z:-60px"><div class="bob" style="animation-delay:-2.4s"><div class="card">
+            <svg viewBox="0 0 56 40" fill="none" stroke="#5ee6b0" stroke-width="3" stroke-linejoin="round"><rect x="6" y="14" width="44" height="14" rx="4"/><circle cx="14" cy="21" r="1.6" fill="#5ee6b0"/></svg><b>Mac mini</b></div></div></div>
+          <div class="node" id="n-pc" style="--x:250px;--y:95px;--z:60px"><div class="bob" style="animation-delay:-.3s"><div class="card">
+            <svg viewBox="0 0 56 40" fill="none" stroke="#f7c873" stroke-width="3" stroke-linejoin="round"><rect x="8" y="3" width="40" height="26" rx="3"/><path d="M22 36 H34 M28 29 V36"/><path d="M22 10 H27 V15 H22 Z M29 10 H34 V15 H29 Z M22 17 H27 V22 H22 Z M29 17 H34 V22 H29 Z" stroke-width="1.5"/></svg><b>Windows PC</b></div></div></div>
+          <div class="node" id="n-ipad" style="--x:-250px;--y:135px;--z:-50px"><div class="bob" style="animation-delay:-3.2s"><div class="card">
+            <svg viewBox="0 0 56 40" fill="none" stroke="#5ee6b0" stroke-width="3" stroke-linejoin="round"><rect x="13" y="3" width="30" height="34" rx="4"/><circle cx="28" cy="32" r="1.4" fill="#5ee6b0"/></svg><b>iPad</b></div></div></div>
+          <div class="node" id="n-android" style="--x:-10px;--y:250px;--z:110px"><div class="bob" style="animation-delay:-1.8s"><div class="card">
+            <svg viewBox="0 0 56 40" fill="none" stroke="#5ee6b0" stroke-width="3" stroke-linejoin="round"><rect x="19" y="2" width="18" height="36" rx="4"/><path d="M25 6 H31"/></svg><b>Android phone</b></div></div></div>
+        </div>
+        <div class="tip" id="tip"></div>
+      </div>
+      <div class="legend"><span><i style="background:var(--mint)"></i>phone ↔ computer</span><span><i style="background:var(--amber)"></i>computer ↔ computer</span><span><i style="background:var(--pink)"></i>iPad online through iPhone</span></div>
+      <p class="hint">drag to spin · click a device · click the phone to flip it · peel the stickers</p>
+    </div>
+  </section>
+
+  <!-- ── Download ─────────────────────────────── -->
+  <h2 class="section" id="download">Get Passthrough</h2>
+  <p class="section-sub">Pick your device. We guessed <b id="guess">one</b> for you.</p>
+  <div class="chooser" role="tablist" aria-label="Choose your device">
+    <button role="tab" id="tab-mac" aria-controls="p-mac" data-os="mac" aria-selected="false">Mac</button>
+    <button role="tab" id="tab-windows" aria-controls="p-windows" data-os="windows" aria-selected="false">Windows</button>
+    <button role="tab" id="tab-ios" aria-controls="p-ios" data-os="ios" aria-selected="false">iPhone &amp; iPad</button>
+    <button role="tab" id="tab-android" aria-controls="p-android" data-os="android" aria-selected="false">Android</button>
+  </div>
+
+  <div class="panel" id="p-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
+    <div class="dl">
+      <span class="sticker-badge" aria-hidden="true">free!</span>
+      <h3>Passthrough for Mac</h3>
+      <p class="req">macOS 14.5 or later, Apple Silicon · signed and notarized by Apple</p>
+      <a class="btn dl-go" id="mac-btn" href="https://github.com/Dweej-Patel/passthrough/releases/latest">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></svg><span>Download for Mac</span></a>
+      <p class="meta"><span id="mac-meta">.dmg</span> · <a class="notes-link" href="https://github.com/Dweej-Patel/passthrough/releases/latest">checksums and release notes</a></p>
+      <div class="note">Open the disk image and drag <b>Passthrough</b> to Applications. Then plug in your phone and flip the switch in the menu bar.</div>
+    </div>
+  </div>
+
+  <div class="panel" id="p-windows" role="tabpanel" aria-labelledby="tab-windows" hidden>
+    <div class="dl">
+      <span class="sticker-badge" aria-hidden="true">free!</span>
+      <h3>Passthrough for Windows</h3>
+      <p class="req">Windows 10 (1809) or later, x64 · Screen sharing needs Windows Pro or higher</p>
+      <a class="btn dl-go" id="win-btn" href="https://github.com/Dweej-Patel/passthrough/releases/latest">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></svg><span>Download for Windows</span></a>
+      <p class="meta"><span id="win-meta">.exe installer</span> · <a class="notes-link" href="https://github.com/Dweej-Patel/passthrough/releases/latest">checksums and release notes</a></p>
+      <div class="note"><b>If Windows says “Windows protected your PC”</b>, choose <b>More info</b>, then <b>Run anyway</b>. The installer isn’t code-signed yet, so Windows doesn’t recognize it. It installs just for you, with no administrator prompt.</div>
+    </div>
+  </div>
+
+  <div class="panel" id="p-ios" role="tabpanel" aria-labelledby="tab-ios" hidden>
+    <div class="pair">
+      <div class="dl">
+        <span class="label store">App Store · easiest</span>
+        <h3>Passthrough Remote</h3>
+        <p class="req">iOS 17.5 or later · free</p>
+        <p style="margin:0 0 18px">Your computers’ shells and screens, Keep awake, the VPN and lock, from your iPhone or iPad.</p>
+        <span class="spacer"></span>
+        <a class="btn" href="https://apps.apple.com/app/passthrough-remote/id6843107959">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.6-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8 2.1-1.2 2.9-2.4c.9-1.4 1.3-2.7 1.3-2.8 0 0-2.4-.9-2.4-4zM14 5.6c.7-.8 1.1-1.9 1-3-1 0-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.6 2.8-1.4z"/></svg>
+          <span>Get it on the App Store</span></a>
+      </div>
+      <div class="dl">
+        <span class="label src">Everything · build it yourself</span>
+        <h3>Passthrough (full app)</h3>
+        <p class="req">iOS 17.5 or later · free and open source</p>
+        <p style="margin:0 0 18px">All of Remote, plus <b>Internet through your iPhone</b> for your Mac, and an <b>iPad online through your iPhone</b>.</p>
+        <span class="spacer"></span>
+        <a class="btn ghost" href="https://github.com/Dweej-Patel/passthrough#building-it-yourself">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>
+          <span>Build from source</span></a>
+      </div>
+    </div>
+    <div class="dl" style="margin-top:16px;text-align:left">
+      <table class="compare">
+        <thead><tr><th></th><th>Remote (App Store)</th><th>Full app (source)</th></tr></thead>
+        <tbody>
+          <tr><td>Shells and screens of your Macs and PCs</td><td class="yes">✓</td><td class="yes">✓</td></tr>
+          <tr><td>Keep Mac awake, the VPN, lock</td><td class="yes">✓</td><td class="yes">✓</td></tr>
+          <tr><td>Internet through your iPhone, for a Mac</td><td class="no">–</td><td class="yes">✓</td></tr>
+          <tr><td>iPad online through your iPhone</td><td class="no">–</td><td class="yes">✓</td></tr>
+        </tbody>
+      </table>
+      <div class="note"><b>Some features are limited in the App Store version.</b> Apple’s rules keep apps that share a phone’s internet off the store, so Remote leaves that out. For everything, build the full app from the same source, for free. Use one of the two on each iPhone or iPad: a computer keeps one pairing per device.</div>
+    </div>
+  </div>
+
+  <div class="panel" id="p-android" role="tabpanel" aria-labelledby="tab-android" hidden>
+    <div class="dl">
+      <span class="label src">Build it yourself</span>
+      <h3>Passthrough for Android</h3>
+      <p class="req">Android 8.0 or later · the remote shell needs Android 10</p>
+      <p style="margin:0 0 20px">Your Mac’s internet through your phone over the cable, and the shells of your Macs and PCs. It isn’t on Google Play yet.</p>
+      <a class="btn ghost" href="https://github.com/Dweej-Patel/passthrough#building-it-yourself">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>
+        <span>Build from source</span></a>
+    </div>
+  </div>
+  <p class="first">Phones pair with a computer running Passthrough, so put it on your Mac or PC first.</p>
+
+  <!-- ── Features ─────────────────────────────── -->
+  <h2 class="section" id="features">What it does</h2>
+  <p class="section-sub">Six jobs. Your phone was mostly doom-scrolling anyway.</p>
+  <section class="features">
+    <div class="feature"><span class="emoji" aria-hidden="true">🔌</span><h3>Internet over the cable</h3><p>Your Mac online through your phone’s own connection, over USB. No hotspot, nothing to set up. Café Wi-Fi who?</p></div>
+    <div class="feature"><span class="emoji" aria-hidden="true">☕</span><h3>A Mac that stays awake</h3><p>Lid closed is fine. It still sleeps at your battery limit or when it runs hot.</p></div>
+    <div class="feature"><span class="emoji" aria-hidden="true">🛰️</span><h3>Shells from anywhere</h3><p>A real terminal on your Mac or PC from your phone. Answer Claude from the grocery line.</p></div>
+    <div class="feature"><span class="emoji" aria-hidden="true">🖥️</span><h3>Screens, too</h3><p>See and control your Mac from an iPhone or iPad, and a PC’s screen through Remote Desktop.</p></div>
+    <div class="feature"><span class="emoji" aria-hidden="true">🕸️</span><h3>Computers, together</h3><p>A Mac sees another Mac’s or a PC’s screen, and they share the clipboard and files.</p></div>
+    <div class="feature"><span class="emoji" aria-hidden="true">🛡️</span><h3>A VPN with a kill switch</h3><p>WireGuard or OpenVPN, and nothing leaks if it drops. Not even a little.</p></div>
+  </section>
+
+  <div class="shots" aria-label="Screenshots">
+    <figure class="shot"><img src="images/iphone-mac-dark.png" width="210" loading="lazy" decoding="async" alt="The iPhone app: a Mac staying awake, a shell asking a question, and the switches for Internet, Keep awake and VPN"><figcaption>the phone, being useful</figcaption></figure>
+    <figure class="shot"><img src="images/mac-panel-dark.png" width="250" loading="lazy" decoding="async" alt="The Mac's menu-bar panel: online through the iPhone with the VPN on"><figcaption>the Mac, feeling connected</figcaption></figure>
+    <figure class="shot"><img src="images/windows-flyout-this-pc.png" width="280" loading="lazy" decoding="async" alt="The Windows tray flyout for This PC"><figcaption>Windows came too!</figcaption></figure>
+  </div>
+
+  <!-- ── FAQ ──────────────────────────────────── -->
+  <h2 class="section" id="faq">Questions people actually ask</h2>
+  <p class="section-sub">And a few nobody asked.</p>
+  <section class="faq">
+    <details><summary>Is it free?</summary><p>Yes. Free and open source. If it saves your day (or your data plan), you can <a href="https://buymeacoffee.com/dwepat">buy me a coffee</a>.</p></details>
+    <details><summary>Why is the App Store app different?</summary><p>Apple doesn’t allow apps that share a phone’s internet on the store, so Passthrough Remote leaves that out and keeps everything else. The full app is the same code with sharing turned on, and you can build it yourself.</p></details>
+    <details><summary>Why does Windows say “Windows protected your PC”?</summary><p>The installer isn’t code-signed yet, so Windows doesn’t recognize it. Choose <b>More info</b>, then <b>Run anyway</b>. Or read <a href="https://github.com/Dweej-Patel/passthrough">every line of the source</a> first. We’d be flattered.</p></details>
+    <details><summary>Can my computers talk to each other?</summary><p>Yes. From your phone, let one computer use another: a Mac sees another Mac’s or a PC’s screen in a window, a PC opens a Mac’s shell or screen, and the clipboard and dropped files go between them.</p></details>
+    <details><summary>Does it work on Linux?</summary><p>Not yet, but it’s coming soon. The penguins have been told. They’re very excited. 🐧</p></details>
+    <details><summary>Will it keep my Mac awake forever?</summary><p>No. It sleeps at the battery level you pick, or if it gets too hot. We like your Mac too.</p></details>
+    <details><summary>Are there easter eggs on this page?</summary><p>Hmm. I couldn’t possibly say.</p></details>
+  </section>
+
+  <footer>
+    <nav>
+      <a href="https://github.com/Dweej-Patel/passthrough">Source on GitHub</a>
+      <a href="https://github.com/Dweej-Patel/passthrough/blob/main/docs/GUIDE.md">Guide</a>
+      <a href="https://github.com/Dweej-Patel/passthrough/blob/main/CHANGELOG.md">What’s new</a>
+      <a class="notes-link" href="https://github.com/Dweej-Patel/passthrough/releases/latest">Release notes and checksums</a>
+      <a href="https://github.com/Dweej-Patel/passthrough/blob/main/docs/PRIVACY.md">Privacy</a>
+      <a href="https://buymeacoffee.com/dwepat">Buy me a coffee</a>
+    </nav>
+    <div class="foot-row">
+      <div>Passthrough by <a href="https://github.com/Dweej-Patel">Dweej Patel</a>, with <a href="https://github.com/MichaelKestenbaum">Michael Kestenbaum</a> and <a href="https://github.com/scottsoif">Scott A. Soifer</a>. Free and open source under the <a href="https://github.com/Dweej-Patel/passthrough/blob/main/LICENSE">Apache License 2.0</a>.</div>
+      <div class="toys">
+        <button class="switch" id="kill" role="switch" aria-checked="true"><span class="track" aria-hidden="true"></span>This page’s VPN</button>
+        <button class="term-btn" id="term-open" aria-label="Open the terminal">&gt;_</button>
+      </div>
+    </div>
+    <p class="whisper">Made with ☕ and a suspiciously long USB-C cable. There are ten easter eggs on this page. Probably.</p>
+  </footer>
+</div>
+
+<button class="eggs" id="eggs" hidden aria-label="Easter eggs found"></button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="term" id="term" role="dialog" aria-label="Terminal" hidden>
+  <div class="term-bar"><span class="lights"><button class="light red" id="term-red" aria-label="Close the terminal"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 3 L7 7 M7 3 L3 7"/></svg></button><button class="light yellow" id="term-yellow" aria-label="Minimize the terminal"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 5 H7.5"/></svg></button><button class="light green" id="term-green" aria-label="Make the terminal bigger"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2.5 V7.5 M2.5 5 H7.5"/></svg></button></span><span id="term-title">you@passthrough ~ zsh</span></div>
+  <div class="term-out" id="term-out"></div>
+  <label class="term-line"><span aria-hidden="true">$</span><span class="sr">Command</span><input id="term-in" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+</div>
+
+<script>
+(function () {
+  var REPO = 'Dweej-Patel/passthrough';
+  var RELEASES = 'https://github.com/' + REPO + '/releases/latest';
+  var APP_STORE = 'https://apps.apple.com/app/passthrough-remote/id6843107959';
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function $(id) { return document.getElementById(id); }
+  function each(list, fn) { Array.prototype.forEach.call(list, fn); }
+
+  /* ── Which device ───────────────────────────────── */
+  // iPadOS says it's a Mac; its touch screen gives it away.
+  function detect() {
+    var ua = navigator.userAgent || '';
+    var p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+    if (/iPhone|iPad|iPod/.test(ua) || (/Mac/.test(p) && navigator.maxTouchPoints > 1)) return 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    if (/Mac/i.test(p) || /Mac OS X/.test(ua)) return 'mac';
+    if (/Win/i.test(p) || /Windows/.test(ua)) return 'windows';
+    return 'other';
+  }
+  var os = detect();
+  var NAMES = { mac: 'Mac', windows: 'Windows', ios: 'iPhone & iPad', android: 'Android' };
+
+  /* ── The chooser ────────────────────────────────── */
+  function choose(key, focus) {
+    each(document.querySelectorAll('.chooser [role="tab"]'), function (t) {
+      var on = t.getAttribute('data-os') === key;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      $('p-' + t.getAttribute('data-os')).hidden = !on;
+      if (on && focus) t.focus();
+    });
+  }
+  var tabs = document.querySelectorAll('.chooser [role="tab"]');
+  each(tabs, function (t, i) {
+    t.addEventListener('click', function () { choose(t.getAttribute('data-os')); });
+    t.addEventListener('keydown', function (e) {
+      var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (d) { e.preventDefault(); choose(tabs[(i + d + tabs.length) % tabs.length].getAttribute('data-os'), true); }
+    });
+  });
+  var start = NAMES[os] ? os : 'mac';
+  choose(start);
+  if (NAMES[os]) {
+    $('guess').textContent = NAMES[os];
+    var mark = document.createElement('span'); mark.className = 'you'; mark.textContent = 'YOU';
+    $('tab-' + os).appendChild(mark);
+  } else {
+    $('guess').parentNode.textContent = 'Pick your device.';
+  }
+
+  /* ── The latest release ─────────────────────────── */
+  function mb(bytes) { return Math.round(bytes / 1e6) + ' MB'; }
+  var downloads = { mac: RELEASES, windows: RELEASES };
+  function setHero(label, href, meta) { $('hero-label').textContent = label; $('hero-btn').href = href; $('hero-meta').textContent = meta; }
+  function render(release) {
+    var dmg = null, exe = null, version = '';
+    if (release) {
+      version = (release.tag_name || '').replace(/^v/, '');
+      each(release.assets || [], function (a) {
+        if (/\.dmg$/i.test(a.name)) dmg = a;
+        else if (/-Setup\.exe$/i.test(a.name)) exe = a;
+      });
+      if (release.html_url) each(document.querySelectorAll('.notes-link'), function (l) { l.href = release.html_url; });
+    }
+    var v = version ? 'Version ' + version + ' · ' : '';
+    if (dmg) { downloads.mac = dmg.browser_download_url; $('mac-btn').href = dmg.browser_download_url; $('mac-meta').textContent = v + dmg.name + ' · ' + mb(dmg.size); }
+    if (exe) { downloads.windows = exe.browser_download_url; $('win-btn').href = exe.browser_download_url; $('win-meta').textContent = v + exe.name + ' · ' + mb(exe.size); }
+    if (os === 'mac') setHero('Download for Mac', downloads.mac, (dmg ? v + mb(dmg.size) + ' · ' : '') + 'macOS 14.5 or later, Apple Silicon');
+    else if (os === 'windows') setHero('Download for Windows', downloads.windows, (exe ? v + mb(exe.size) + ' · ' : '') + 'Windows 10 (1809) or later, x64');
+    else if (os === 'ios') { setHero('Get Passthrough Remote', APP_STORE, 'Free on the App Store. Then put Passthrough on your Mac or PC.'); $('hero-also').innerHTML = '<a href="#download">Want the full app? Compare them</a>'; }
+    else setHero('See the downloads', '#download', 'Free for Mac and Windows, with apps for iPhone, iPad and Android.');
+  }
+  render(null);
+  if (window.fetch) {
+    fetch('https://api.github.com/repos/' + REPO + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(render)
+      .catch(function () { /* The buttons already open the release page. */ });
+  }
+
+  /* ── Toys: toast, rain, burst ───────────────────── */
+  var toastTimer;
+  function toast(msg, ms) {
+    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, ms || 3400);
+  }
+  function rain(chars, count, color) {
+    if (reduced) return;
+    for (var i = 0; i < count; i++) {
+      var s = document.createElement('span');
+      s.className = 'drop';
+      s.textContent = chars[Math.floor(Math.random() * chars.length)];
+      s.style.left = (Math.random() * 100) + 'vw';
+      s.style.fontSize = (16 + Math.random() * 22) + 'px';
+      if (color) { s.style.color = color; s.style.fontFamily = 'ui-monospace, Menlo, monospace'; }
+      s.style.setProperty('--r', (Math.random() * 360 - 180) + 'deg');
+      s.style.animationDuration = (1.8 + Math.random() * 2.2) + 's';
+      s.style.animationDelay = (Math.random() * 1.2) + 's';
+      document.body.appendChild(s);
+      s.addEventListener('animationend', function () { this.remove(); });
+    }
+  }
+  function burst(x, y) {
+    if (reduced) return;
+    for (var i = 0; i < 18; i++) {
+      var b = document.createElement('span');
+      b.className = 'burst'; b.style.left = x + 'px'; b.style.top = y + 'px';
+      var a = Math.random() * Math.PI * 2, d = 50 + Math.random() * 90;
+      b.style.setProperty('--dx', Math.cos(a) * d + 'px'); b.style.setProperty('--dy', Math.sin(a) * d + 'px');
+      if (i % 3 === 0) b.style.background = '#f7c873';
+      document.body.appendChild(b);
+      b.addEventListener('animationend', function () { this.remove(); });
+    }
+  }
+  each(document.querySelectorAll('.dl-go, #hero-btn'), function (b) {
+    b.addEventListener('click', function (e) {
+      if (b.getAttribute('href').charAt(0) === '#') return;
+      burst(e.clientX || window.innerWidth / 2, e.clientY || 300);
+      var label = b.querySelector('span'), was = label.textContent;
+      label.textContent = 'Packets incoming…';
+      setTimeout(function () { label.textContent = was; }, 2600);
+    });
+  });
+
+  /* ── The egg counter ────────────────────────────── */
+  var EGGS = { konami: 'the Konami code', terminal: 'the secret terminal', spin: 'the dizzy logo', monster: 'the bare phone', mesh: 'the whole mesh',
+               coffee: 'coffee rain', away: 'the lonely tab', kill: 'the kill switch', sudo: 'sudo', matrix: 'the matrix' };
+  var HINTS = { konami: '↑↑↓↓←→←→ … you know the rest.', terminal: 'Press the backtick key ( ` ).', spin: 'The logo up top likes attention. Lots of it.',
+                monster: 'Flip the phone. Those stickers look loose.', mesh: 'Say hi to every device in the network.', coffee: 'Just type what you crave.',
+                away: 'Try leaving. Then come back.', kill: 'What happens when the VPN drops?', sudo: 'Ask the terminal nicely. Or not nicely.', matrix: 'Follow the white rabbit. Type it.' };
+  var total = Object.keys(EGGS).length, found = {};
+  try { found = JSON.parse(localStorage.getItem('pt-eggs') || '{}') || {}; } catch (e) { found = {}; }
+  function count() { return Object.keys(found).filter(function (k) { return EGGS[k]; }).length; }
+  function showEggs() { var n = count(), b = $('eggs'); if (!n) return; b.hidden = false; b.textContent = (n === total ? '🐣 ' : '🥚 ') + n + '/' + total; }
+  function egg(key, msg) {
+    var isNew = !found[key]; found[key] = 1;
+    try { localStorage.setItem('pt-eggs', JSON.stringify(found)); } catch (e) {}
+    showEggs();
+    if (isNew && count() === total) { toast('🐣 All ' + total + ' eggs! You are officially a Passthrough nerd. Respect.', 5000); rain(['🥚', '🐣', '🎉', '✨'], 50); }
+    else if (msg) toast(msg + (isNew ? '  (🥚 ' + count() + '/' + total + ')' : ''));
+  }
+  showEggs();
+  $('eggs').addEventListener('click', function () {
+    var missing = Object.keys(EGGS).filter(function (k) { return !found[k]; });
+    if (!missing.length) { toast('You found them all. Go outside? (Just kidding. Stay.)'); return; }
+    toast('Hint: ' + HINTS[missing[Math.floor(Math.random() * missing.length)]], 4500);
+  });
+
+  /* ── The mesh ───────────────────────────────────── */
+  var stage = $('stage'), rig = $('rig'), tip = $('tip'), svg = $('links'), NS = 'http://www.w3.org/2000/svg';
+  // The phone's rounded band: five slim strips per corner, shaded by which way each faces.
+  (function corners() {
+    var W = 220, H = 440, R = 36, N = 5, box = $('corners'), dark = [16, 52, 40], light = [70, 140, 112];
+    function shade(deg) {
+      var k = 0.5 + 0.5 * Math.cos((deg - 225) * Math.PI / 180), c = [];
+      for (var i = 0; i < 3; i++) c.push(Math.round(dark[i] + (light[i] - dark[i]) * k));
+      return 'rgb(' + c.join(',') + ')';
+    }
+    var h = Math.ceil(2 * R * Math.tan(Math.PI / 4 / N)) + 1;
+    [[R, R, 180], [W - R, R, 270], [W - R, H - R, 0], [R, H - R, 90]].forEach(function (c) {
+      for (var k = 0; k < N; k++) {
+        var th = c[2] + (k + 0.5) * 90 / N, d = document.createElement('i');
+        d.className = 'seg'; d.style.top = (-h / 2) + 'px'; d.style.height = h + 'px'; d.style.backgroundColor = shade(th);
+        d.style.transform = 'translate(' + c[0] + 'px,' + c[1] + 'px) rotateZ(' + (th - 180) + 'deg) translateX(' + (-R) + 'px) rotateY(-90deg)';
+        box.appendChild(d);
+      }
+    });
+    document.querySelector('.s-l').style.backgroundColor = shade(180);
+    document.querySelector('.s-r').style.backgroundColor = shade(0);
+    document.querySelector('.s-t').style.backgroundColor = shade(270);
+    document.querySelector('.s-b').style.backgroundColor = shade(90);
+  })();
+
+  // Every phone and the iPad reach every computer; computers reach each other; the iPad gets its internet through the iPhone.
+  var LINKS = [
+    ['phone', 'macbook', 'ph'], ['phone', 'mini', 'ph'], ['phone', 'pc', 'ph'],
+    ['ipad', 'macbook', 'ph'], ['ipad', 'mini', 'ph'], ['ipad', 'pc', 'ph'],
+    ['android', 'macbook', 'ph'], ['android', 'mini', 'ph'], ['android', 'pc', 'ph'],
+    ['macbook', 'mini', 'pc'], ['macbook', 'pc', 'pc'], ['mini', 'pc', 'pc'],
+    ['phone', 'ipad', 'hs']
+  ];
+  var INFO = {
+    phone: 'iPhone: your Mac’s internet over the cable, your iPad’s over its hotspot, and every computer’s shell and screen.',
+    macbook: 'MacBook: online through your phone, awake with the lid closed, and sharing its screen, clipboard and files with your other computers.',
+    mini: 'Mac mini: its shell and screen from your phones, and its screen, clipboard and files with your other computers.',
+    pc: 'Windows PC: its shell from your phones, its screen on an iPhone, iPad or Mac, and the clipboard and files with your Macs.',
+    ipad: 'iPad: online through your iPhone, and a remote for your computers’ shells and screens.',
+    android: 'Android: your Mac’s internet over the cable, and the shells of your Macs and PCs.'
+  };
+  var DUR = 2.4, el = { phone: $('phone') };
+  ['macbook', 'mini', 'pc', 'ipad', 'android'].forEach(function (k) { el[k] = $('n-' + k); });
+  var paths = LINKS.map(function (l) {
+    var p = { a: l[0], b: l[1], parts: [] };
+    ['rail', 'tail', 'head'].forEach(function (kind) {
+      var e = document.createElementNS(NS, 'path');
+      e.setAttribute('class', kind + ' ' + l[2]);
+      svg.appendChild(e); p.parts.push(e);
+    });
+    // The head rides at the front of its tail: the same animation, 40 units further along.
+    var d0 = -Math.random() * DUR;
+    p.parts[1].style.animationDelay = d0 + 's';
+    p.parts[2].style.animationDelay = (d0 - 40 / 240 * DUR) + 's';
+    return p;
+  });
+  function center(node) {
+    var r = node.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    return [r.left + r.width / 2 - s.left, r.top + r.height / 2 - s.top];
+  }
+  function drawLinks() {
+    var c = {}, k;
+    for (k in el) c[k] = center(el[k]);
+    paths.forEach(function (p, i) {
+      var a = c[p.a], b = c[p.b], dx = b[0] - a[0], dy = b[1] - a[1], bend = (i % 2 ? 1 : -1) * 0.18;
+      var mx = (a[0] + b[0]) / 2 - dy * bend, my = (a[1] + b[1]) / 2 + dx * bend;
+      var d = 'M' + a[0].toFixed(1) + ' ' + a[1].toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + b[0].toFixed(1) + ' ' + b[1].toFixed(1);
+      p.parts.forEach(function (e) { e.setAttribute('d', d); });
+    });
+  }
+
+  // Tilt toward the pointer, drag to spin: one rAF loop that stops when it settles.
+  var cur = { x: 8, y: -22 }, target = { x: 8, y: -22 }, spin = 0, dragging = false, lastX = 0, moved = 0, running = false;
+  function loop() {
+    cur.x += (target.x - cur.x) * 0.1; cur.y += (target.y - cur.y) * 0.1;
+    rig.style.setProperty('--rx', cur.x.toFixed(2) + 'deg'); rig.style.setProperty('--ry', cur.y.toFixed(2) + 'deg');
+    drawLinks();
+    if (Math.abs(target.x - cur.x) + Math.abs(target.y - cur.y) > 0.05) requestAnimationFrame(loop); else running = false;
+  }
+  function kick() { if (!running) { running = true; requestAnimationFrame(loop); } }
+  window.addEventListener('pointermove', function (e) {
+    if (reduced) return;
+    if (dragging) { var dx = e.clientX - lastX; lastX = e.clientX; moved += Math.abs(dx); spin += dx * 0.5; }
+    var nx = e.clientX / window.innerWidth - 0.5, ny = e.clientY / window.innerHeight - 0.5;
+    target.x = 8 - ny * 14; target.y = -22 + nx * 26 + spin; kick();
+  }, { passive: true });
+  stage.addEventListener('pointerdown', function (e) { dragging = true; lastX = e.clientX; moved = 0; });
+  // Dragging spins the scene; never drag the screenshot or the icons out as images.
+  stage.addEventListener('dragstart', function (e) { e.preventDefault(); });
+  window.addEventListener('pointerup', function () { dragging = false; });
+  window.addEventListener('resize', drawLinks);
+  drawLinks();
+  // The phone's flip moves its centre a little; redraw while it turns.
+  $('phone').addEventListener('transitionend', drawLinks);
+
+  var tipTimer;
+  function say(t) { tip.textContent = t; tip.classList.add('show'); clearTimeout(tipTimer); tipTimer = setTimeout(function () { tip.classList.remove('show'); }, 3800); }
+  function highlight(key) {
+    paths.forEach(function (p) {
+      var hot = key && (p.a === key || p.b === key);
+      p.parts.forEach(function (x) { x.classList.toggle('hot', !!hot); x.classList.toggle('dim', !!key && !hot); });
+    });
+  }
+  var met = {}, clearTimer;
+  function meet(key) {
+    met[key] = 1;
+    highlight(key);
+    clearTimeout(clearTimer); clearTimer = setTimeout(function () { highlight(null); }, 3800);
+    if (Object.keys(met).length === 6) { say('You’ve met the whole mesh. Everyone says hi. 🕸️'); egg('mesh'); met = { x: 1, y: 1, z: 1, w: 1, v: 1, u: 1, t: 1 }; return true; }
+    say(INFO[key]);
+    return false;
+  }
+  ['macbook', 'mini', 'pc', 'ipad', 'android'].forEach(function (k) {
+    var n = $('n-' + k);
+    n.addEventListener('click', function () {
+      if (moved > 6) return;
+      n.classList.remove('ping'); void n.offsetWidth; n.classList.add('ping');
+      meet(k);
+    });
+    n.addEventListener('pointerenter', function () { highlight(k); });
+    n.addEventListener('pointerleave', function () { highlight(null); });
+  });
+  $('phone').addEventListener('click', function (e) {
+    if (moved > 6 || e.target.classList.contains('sticker')) return;
+    var f = stage.classList.toggle('flipped');
+    if (!meet('phone') && f) say('Ooh, the back. Stickers! Peel them.');
+  });
+  var peeled = 0, stickers = document.querySelectorAll('.sticker');
+  each(stickers, function (s) {
+    s.addEventListener('click', function () {
+      if (moved > 6 || s.classList.contains('peeled')) return;
+      s.classList.add('peeled'); peeled++;
+      if (peeled === stickers.length) { stage.classList.add('all-peeled'); egg('monster', 'All peeled. You monster.'); }
+    });
+  });
+
+  // Off screen or in another tab, everything stops.
+  function pause(p) { stage.classList.toggle('paused', p); }
+  if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { pause(!es[0].isIntersecting); }).observe(stage);
+
+  /* ── The logo ───────────────────────────────────── */
+  var logoTaps = 0;
+  $('brand').addEventListener('click', function () {
+    logoTaps++;
+    if (logoTaps === 1) toast('Hi! 👋');
+    if (logoTaps === 3) toast('That tickles.');
+    if (logoTaps >= 5) { logoTaps = 0; var b = this; b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin'); egg('spin', 'Wheee! 🌀 The arrow needed to stretch its legs.'); }
+  });
+
+  /* ── Late at night, the tab, the kill switch, the battery ── */
+  var h = new Date().getHours();
+  if (h >= 0 && h < 5) $('late').hidden = false;
+  var realTitle = document.title, wentAway = false;
+  document.addEventListener('visibilitychange', function () {
+    pause(document.hidden);
+    if (document.hidden) { wentAway = true; document.title = 'Come back! The packets miss you 🥺'; }
+    else { document.title = realTitle; if (wentAway) { wentAway = false; egg('away', 'You came back! 🥹 The packets did a little dance.'); } }
+  });
+  $('kill').addEventListener('click', function () {
+    var sw = this;
+    if (sw.getAttribute('aria-checked') !== 'true') return;
+    sw.setAttribute('aria-checked', 'false'); document.body.classList.add('killed');
+    egg('kill', '🛡️ Kill switch engaged. Zero jokes leaked.');
+    setTimeout(function () { document.body.classList.remove('killed'); sw.setAttribute('aria-checked', 'true'); toast('Reconnected. Through your phone, obviously.'); }, 2600);
+  });
+  if (navigator.getBattery) {
+    navigator.getBattery().then(function (b) {
+      if (!b.charging && b.level < 0.2) setTimeout(function () { toast('🔋 Psst, your laptop is at ' + Math.round(b.level * 100) + '%. Passthrough keeps Macs awake, not alive.', 5000); }, 2500);
+    }).catch(function () {});
+  }
+
+  /* ── The terminal ───────────────────────────────── */
+  var term = $('term'), out = $('term-out'), input = $('term-in'), opener = null, hist = [], hi = 0, vpn = true;
+  function print(text, cls) { var d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; out.appendChild(d); out.scrollTop = out.scrollHeight; }
+  function openTerm() {
+    if (!term.hidden) { input.focus(); return; }
+    opener = document.activeElement; term.hidden = false;
+    if (!out.childNodes.length) { print('Welcome to Passthrough OS 0.0.1 (definitely not a real shell)'); print('Type "help" to see what this thing can do.'); }
+    input.focus();
+    egg('terminal', '>_ You found the terminal. Hacker voice: “I’m in.”');
+  }
+  function closeTerm() { term.hidden = true; term.classList.remove('min', 'big'); if (opener && opener.focus) opener.focus(); }
+  $('term-open').addEventListener('click', openTerm);
+  // The traffic lights work: red closes, yellow tucks it into the corner, green makes it big.
+  $('term-red').addEventListener('click', closeTerm);
+  $('term-yellow').addEventListener('click', function (e) {
+    e.stopPropagation();
+    var m = term.classList.toggle('min');
+    term.classList.remove('big');
+    if (!m) input.focus();
+  });
+  $('term-green').addEventListener('click', function (e) {
+    e.stopPropagation();
+    term.classList.remove('min');
+    var b = term.classList.toggle('big');
+    if (b) print('Fullscreen mode. Very professional. Much hacker.');
+    input.focus();
+  });
+  term.querySelector('.term-bar').addEventListener('click', function (e) {
+    if (term.classList.contains('min') && e.target.tagName !== 'BUTTON') { term.classList.remove('min'); input.focus(); }
+  });
+  term.querySelector('.term-bar').addEventListener('dblclick', function (e) { if (e.target.tagName !== 'BUTTON') $('term-green').click(); });
+  var COMMANDS = {
+    help: function () {
+      return 'help        this list\ndownload    get Passthrough for this computer\nmesh        who talks to whom\nls, cd, cat look around (Tab completes names)\nwhoami      an honest assessment\n' +
+        'uptime      how long your Mac has been awake\nping        is the internet there?\nvpn         on / off\ncoffee      ☕\ncredits     who made this\n' +
+        'eggs        how many you found\nclear       tidy up\nexit        bye\n…and a few that aren’t on the list.';
+    },
+    mesh: function () { return 'iPhone, iPad, Android  ──▶  MacBook, Mac mini, Windows PC\nMacBook ◀──▶ Mac mini ◀──▶ Windows PC\niPad ──▶ online through iPhone'; },
+    whoami: function () { return 'Someone with excellent taste in software.'; },
+    uptime: function () { return 'Your Mac: way longer than it planned. You’re welcome. (Keep Mac awake)'; },
+    ping: function () { return 'PING internet: 64 bytes via your phone, time=23 ms\n…the cable says hi.'; },
+    date: function () { return new Date().toString() + '\n(Your Mac would know. It’s awake.)'; },
+    hello: function () { return 'Hi! 👋 Type "help" if you’re lost.'; },
+    hi: function () { return 'Hello! 👋'; },
+    vpn: function () { return 'VPN is ' + (vpn ? 'on' : 'off') + '. Try "vpn off" if you’re brave.'; },
+    'vpn on': function () { vpn = true; return '🔒 VPN on. You are now a mysterious stranger.'; },
+    'vpn off': function () { vpn = false; $('kill').click(); return '🛡️ VPN dropped. The kill switch caught it.'; },
+    coffee: function () {
+      egg('coffee', '☕ Coffee rain! (Your keyboard is fine. Probably.)'); rain(['☕'], 30);
+      return '     ( (\n      ) )\n   ........\n   |      |]\n   \\      /\n    `----\'\nBrewing… Real coffee: https://buymeacoffee.com/dwepat';
+    },
+    credits: function () { return 'Passthrough by Dweej Patel,\nwith Michael Kestenbaum and Scott A. Soifer.\nSource: https://github.com/' + REPO; },
+    eggs: function () { return 'Found ' + count() + ' of ' + total + ': ' + (Object.keys(EGGS).filter(function (k) { return found[k]; }).map(function (k) { return EGGS[k]; }).join(', ') || 'none yet') + '.'; },
+    matrix: function () { egg('matrix', '🐇 Wake up, Neo. (Or don’t. Your Mac will stay awake for you.)'); rain(['0', '1', '▪', '{', '}', '/', '$'], 90, '#5ee6b0'); return 'There is no spoon. There is a USB-C cable, though.'; },
+    sleep: function () { return 'No. Keep Mac awake is on. 😤'; },
+    exit: function () { setTimeout(closeTerm, 300); return 'Bye! 👋'; },
+    clear: function () { out.textContent = ''; return null; },
+    download: function () {
+      var url = os === 'mac' ? downloads.mac : os === 'windows' ? downloads.windows : null;
+      if (!url) return 'On this device, use the Download section. (Phones don’t run installers. Yet.)';
+      setTimeout(function () { window.location.href = url; }, 600);
+      return 'Downloading for ' + (os === 'mac' ? 'Mac' : 'Windows') + '… 📦';
+    },
+    'rm -rf /': function () { return 'Absolutely not. 😏'; },
+    vim: function () { return 'You are now trapped in vim. Just kidding. Type "exit". (That works here. Not in vim.)'; },
+    emacs: function () { return 'Nice operating system. Lacks a good text editor. 🙃'; },
+    'make me a sandwich': function () { return 'What? Make it yourself.'; },
+    '42': function () { return 'Yes. But what was the question?'; }
+  };
+  /* A tiny pretend file system, so cd, ls, cat and pwd behave. */
+  function file(text) { return { file: true, text: text }; }
+  var FS = { dir: true, items: {
+    'Passthrough.dmg': file(function () { return '\u0000\u0007\u00ff… just kidding, it\u2019s a disk image. Type "download" to get the real one.'; }),
+    'Passthrough-Setup.exe': file(function () { return 'MZ\u0090… that\u2019s the Windows installer. Type "download" on a PC to get it.'; }),
+    'usb-c-cable.txt': file(function () { return 'It\u2019s just a cable. But it\u2019s OUR cable.'; }),
+    'coffee.\u2615': file(function () { return 'Careful, it\u2019s hot. (Type "coffee" for a fresh one.)'; }),
+    '.secret-eggs': { dir: true, items: {
+      'README.txt': file(function () { return 'The eggs are hidden in the page, not in here.\nBut found.txt keeps score, and hints.txt might help.'; }),
+      'found.txt': file(function () { return COMMANDS.eggs(); }),
+      'hints.txt': file(function () {
+        var missing = Object.keys(EGGS).filter(function (k) { return !found[k]; });
+        return missing.length ? missing.map(function (k) { return '\u2022 ' + HINTS[k]; }).join('\n') : 'Nothing left to hint. You found them all.';
+      })
+    } }
+  } };
+  var cwd = [];
+  function pathOf(parts) { return parts.length ? '~/' + parts.join('/') : '~'; }
+  function resolve(arg) {
+    var parts = (!arg || arg === '~' || arg.charAt(0) === '/' || arg.indexOf('~') === 0) ? [] : cwd.slice();
+    (arg || '').replace(/^~\/?/, '').split('/').forEach(function (seg) {
+      if (!seg || seg === '.') return;
+      if (seg === '..') parts.pop(); else parts.push(seg);
+    });
+    var node = FS;
+    for (var i = 0; i < parts.length; i++) {
+      if (!node.dir || !node.items.hasOwnProperty(parts[i])) return null;
+      node = node.items[parts[i]];
+    }
+    return { node: node, parts: parts };
+  }
+  function listing(node, all) {
+    // .secret-eggs shows even without -a: a teaser is no good if nobody sees it.
+    var names = Object.keys(node.items).filter(function (n) { return all || n.charAt(0) !== '.' || n === '.secret-eggs'; }).sort();
+    return (all ? ['.', '..'] : []).concat(names.map(function (n) { return n + (node.items[n].dir ? '/' : ''); })).join('   ') || '(empty)';
+  }
+  var FILECMDS = {
+    cd: function (args) {
+      var r = resolve(args[0]);
+      if (!r) return { err: 'cd: no such file or directory: ' + args[0] };
+      if (!r.node.dir) return { err: 'cd: not a directory: ' + args[0] };
+      cwd = r.parts; $('term-title').textContent = 'you@passthrough ' + pathOf(cwd) + ' zsh';
+      if (cwd[0] === '.secret-eggs') return 'Ooh, sneaky. Try "ls" and "cat README.txt".';
+      return null;
+    },
+    ls: function (args) {
+      var all = args.some(function (a) { return /^-\w*a/.test(a); });
+      var targets = args.filter(function (a) { return a.charAt(0) !== '-'; });
+      if (!targets.length) return listing(resolve('.').node, all);
+      var outs = [];
+      for (var i = 0; i < targets.length; i++) {
+        var r = resolve(targets[i]);
+        if (!r) return { err: 'ls: ' + targets[i] + ': No such file or directory' };
+        outs.push((targets.length > 1 ? targets[i] + ':\n' : '') + (r.node.dir ? listing(r.node, all) : targets[i]));
+      }
+      return outs.join('\n\n');
+    },
+    cat: function (args) {
+      if (!args.length) return { err: 'cat: give it a file to read. Try "ls".' };
+      var outs = [];
+      for (var i = 0; i < args.length; i++) {
+        var r = resolve(args[i]);
+        if (!r) return { err: 'cat: ' + args[i] + ': No such file or directory' };
+        if (r.node.dir) return { err: 'cat: ' + args[i] + ': Is a directory' };
+        outs.push(r.node.text());
+      }
+      return outs.join('\n');
+    },
+    pwd: function () { return '/home/you' + (cwd.length ? '/' + cwd.join('/') : ''); },
+    open: function (args) {
+      var r = resolve(args[0] || '.');
+      if (r && /\.(dmg|exe)$/i.test(r.parts[r.parts.length - 1] || '')) return COMMANDS.download();
+      return r ? 'Opened it in your imagination. Looks great.' : { err: 'open: ' + args[0] + ': No such file or directory' };
+    }
+  };
+
+  function run(raw) {
+    var cmd = raw.trim().replace(/\s+/g, ' ');
+    print('$ ' + raw, 'cmd');
+    if (!cmd) return;
+    hist.push(raw); hi = hist.length;
+    var lower = cmd.toLowerCase();
+    if (lower === 'sudo make me a sandwich') { egg('sudo', '🥪 Okay.'); print('Okay. 🥪'); return; }
+    if (lower.indexOf('sudo') === 0) {
+      egg('sudo', '🔐 sudo found! With great power comes… nothing, this is a website.');
+      print('[sudo] password for you: ********\nPermission granted. You are now root of… this web page. Use it wisely.');
+      return;
+    }
+    var f = COMMANDS[lower];
+    if (f) { var r = f(); if (r) print(r); return; }
+    var argv = cmd.split(' '), name = argv[0].toLowerCase(), args = argv.slice(1);
+    if (/^\.\/.+\.(dmg|exe)$/i.test(argv[0])) { name = 'open'; args = [argv[0]]; }
+    var fc = FILECMDS[name];
+    if (fc) { var res = fc(args); if (res && res.err) print(res.err, 'err'); else if (res) print(res); return; }
+    print('zsh: command not found: ' + argv[0] + '. Try "help".', 'err');
+  }
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { run(input.value); input.value = ''; }
+    else if (e.key === 'ArrowUp') { if (hi > 0) { hi--; input.value = hist[hi]; } e.preventDefault(); }
+    else if (e.key === 'ArrowDown') { if (hi < hist.length - 1) { hi++; input.value = hist[hi]; } else { hi = hist.length; input.value = ''; } e.preventDefault(); }
+    else if (e.key === 'Escape') closeTerm();
+    else if (e.key === 'l' && e.ctrlKey) { out.textContent = ''; e.preventDefault(); }
+    else if (e.key === 'Tab') {
+      // Tab completes a file or folder name, as a shell would.
+      e.preventDefault();
+      var v = input.value, cut = v.lastIndexOf(' ') + 1, word = v.slice(cut), slash = word.lastIndexOf('/');
+      var dir = resolve(word.slice(0, slash + 1) || '.'), stem = word.slice(slash + 1);
+      if (!dir || !dir.node.dir) return;
+      var hits = Object.keys(dir.node.items).filter(function (n) { return n.indexOf(stem) === 0 && (stem.charAt(0) === '.' || n.charAt(0) !== '.'); });
+      if (hits.length === 1) input.value = v.slice(0, cut) + word.slice(0, slash + 1) + hits[0] + (dir.node.items[hits[0]].dir ? '/' : ' ');
+      else if (hits.length > 1) { print('$ ' + v, 'cmd'); print(hits.join('   ')); }
+    }
+  });
+
+  /* ── Keys anywhere: backtick, Konami, typed words ── */
+  var KONAMI = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
+  var kpos = 0, typed = '';
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '`' || e.key === '~') { e.preventDefault(); openTerm(); return; }
+    var k = (e.key || '').toLowerCase();
+    kpos = (k === KONAMI[kpos]) ? kpos + 1 : (k === KONAMI[0] ? 1 : 0);
+    if (kpos === KONAMI.length) { kpos = 0; egg('konami', '🎮 +30 lives. Also, your Mac is now caffeinated.'); rain(['▪', '◆', '●', '☕', '📦'], 60); }
+    if (k.length === 1 && /[a-z]/.test(k)) {
+      typed = (typed + k).slice(-12);
+      if (/coffee$/.test(typed)) { typed = ''; COMMANDS.coffee(); }
+      else if (/matrix$/.test(typed)) { typed = ''; COMMANDS.matrix(); }
+    }
+  });
+
+  try {
+    console.log('%c  ▯ ──▶ 💻 ◀──▶ 🖥️  \n%cHi, fellow nerd! 👋 Passthrough is open source:\nhttps://github.com/' + REPO + '\nPull requests welcome. And psst: press ` on the page.',
+      'color:#5ee6b0;font:bold 16px ui-monospace,Menlo,monospace', 'color:inherit;font:13px system-ui');
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
