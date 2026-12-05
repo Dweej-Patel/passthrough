@@ -4,7 +4,14 @@ What changed between builds, with anything you must do when you rebuild and
 reinstall. There are no signed releases: everyone builds from source, so read
 the **Before you rebuild** notes first. The Mac and phone apps update together.
 
-## Unreleased
+## 1.2.0
+
+* **License: Apache 2.0.** Passthrough is now released under the Apache
+  License 2.0 instead of MIT. Anyone who shares it or builds on it must keep
+  the new [NOTICE](NOTICE) file with their copy. Nothing else changed since
+  1.1.0, and there's nothing to do when you rebuild.
+
+## 1.1.0
 
 ### Before you rebuild
 
