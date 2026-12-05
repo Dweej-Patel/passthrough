@@ -12,7 +12,7 @@ Internet over the cable, a Mac that stays awake while you're gone, its shell and
 </p>
 
 <p align="center">
-  <a href="https://github.com/Dweej-Patel/passthrough/releases/latest">Download</a>
+  <a href="https://dweej-patel.github.io/passthrough/">Download</a>
   &nbsp;|&nbsp;
   <a href="docs/GUIDE.md">The full guide</a>
   &nbsp;|&nbsp;
