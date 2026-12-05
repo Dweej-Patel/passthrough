@@ -165,4 +165,5 @@ Please do not open a public issue for a vulnerability. See [SECURITY.md](SECURIT
 ## Licence
 
 By contributing you agree that your contributions are licensed under the
-[MIT License](LICENSE) that covers the project.
+[Apache License 2.0](LICENSE) that covers the project, and that you may be
+listed in [NOTICE](NOTICE).
