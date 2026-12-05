@@ -209,8 +209,16 @@
           box-shadow: 0 24px 60px rgba(0,0,0,.55); font-family: var(--mono); font-size: 14px; }
   .term[hidden] { display: none; }
   .term-bar { display: flex; align-items: center; gap: 7px; padding: 9px 12px; background: #0d1a15; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-  .term-bar i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
-  .term-bar span { margin-left: 8px; }
+  .lights { display: inline-flex; gap: 7px; }
+  .light { width: 13px; height: 13px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; font: 700 10px/13px system-ui, sans-serif; color: transparent; text-align: center; }
+  .light.red { background: #ff5f57; } .light.yellow { background: #febc2e; } .light.green { background: #28c840; }
+  .lights:hover .light, .light:focus-visible { color: rgba(0,0,0,.6); }
+  .term { transition: width .25s ease, height .25s ease, right .25s ease, bottom .25s ease; }
+  .term.min .term-out, .term.min .term-line { display: none; }
+  .term.min { width: 260px; cursor: pointer; }
+  .term.big { right: 4vw; bottom: 4vh; width: 92vw; }
+  .term.big .term-out { height: calc(86vh - 90px); }
+  #term-title { margin-left: 8px; }
   .term-bar button { margin-left: auto; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
   .term-out { height: 260px; overflow-y: auto; padding: 12px 14px 4px; white-space: pre-wrap; color: #c9f5e2; }
   .term-out .cmd { color: var(--mint); } .term-out .err { color: var(--pink); }
@@ -425,7 +433,7 @@
 <button class="eggs" id="eggs" hidden aria-label="Easter eggs found"></button>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="term" id="term" role="dialog" aria-label="Terminal" hidden>
-  <div class="term-bar"><i style="background:#ff6b6b"></i><i style="background:#f7c873"></i><i style="background:#5ee6b0"></i><span>you@passthrough ~ zsh</span><button id="term-close" aria-label="Close the terminal">×</button></div>
+  <div class="term-bar"><span class="lights"><button class="light red" id="term-red" aria-label="Close the terminal">×</button><button class="light yellow" id="term-yellow" aria-label="Minimize the terminal">−</button><button class="light green" id="term-green" aria-label="Make the terminal bigger">+</button></span><span id="term-title">you@passthrough ~ zsh</span></div>
   <div class="term-out" id="term-out"></div>
   <label class="term-line"><span aria-hidden="true">$</span><span class="sr">Command</span><input id="term-in" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
 </div>
@@ -758,9 +766,27 @@
     input.focus();
     egg('terminal', '>_ You found the terminal. Hacker voice: “I’m in.”');
   }
-  function closeTerm() { term.hidden = true; if (opener && opener.focus) opener.focus(); }
+  function closeTerm() { term.hidden = true; term.classList.remove('min', 'big'); if (opener && opener.focus) opener.focus(); }
   $('term-open').addEventListener('click', openTerm);
-  $('term-close').addEventListener('click', closeTerm);
+  // The traffic lights work: red closes, yellow tucks it into the corner, green makes it big.
+  $('term-red').addEventListener('click', closeTerm);
+  $('term-yellow').addEventListener('click', function (e) {
+    e.stopPropagation();
+    var m = term.classList.toggle('min');
+    term.classList.remove('big');
+    if (!m) input.focus();
+  });
+  $('term-green').addEventListener('click', function (e) {
+    e.stopPropagation();
+    term.classList.remove('min');
+    var b = term.classList.toggle('big');
+    if (b) print('Fullscreen mode. Very professional. Much hacker.');
+    input.focus();
+  });
+  term.querySelector('.term-bar').addEventListener('click', function (e) {
+    if (term.classList.contains('min') && e.target.tagName !== 'BUTTON') { term.classList.remove('min'); input.focus(); }
+  });
+  term.querySelector('.term-bar').addEventListener('dblclick', function (e) { if (e.target.tagName !== 'BUTTON') $('term-green').click(); });
   var COMMANDS = {
     help: function () {
       return 'help        this list\ndownload    get Passthrough for this computer\nmesh        who talks to whom\nls          look around\nwhoami      an honest assessment\n' +
