@@ -794,19 +794,14 @@
   term.querySelector('.term-bar').addEventListener('dblclick', function (e) { if (e.target.tagName !== 'BUTTON') $('term-green').click(); });
   var COMMANDS = {
     help: function () {
-      return 'help        this list\ndownload    get Passthrough for this computer\nmesh        who talks to whom\nls          look around\nwhoami      an honest assessment\n' +
+      return 'help        this list\ndownload    get Passthrough for this computer\nmesh        who talks to whom\nls, cd, cat look around (Tab completes names)\nwhoami      an honest assessment\n' +
         'uptime      how long your Mac has been awake\nping        is the internet there?\nvpn         on / off\ncoffee      ☕\ncredits     who made this\n' +
         'eggs        how many you found\nclear       tidy up\nexit        bye\n…and a few that aren’t on the list.';
     },
     mesh: function () { return 'iPhone, iPad, Android  ──▶  MacBook, Mac mini, Windows PC\nMacBook ◀──▶ Mac mini ◀──▶ Windows PC\niPad ──▶ online through iPhone'; },
-    ls: function () { return 'Passthrough.dmg   Passthrough-Setup.exe   usb-c-cable.txt   coffee.☕   .secret-eggs/'; },
-    'ls -a': function () { return '.  ..  .secret-eggs/  Passthrough.dmg  Passthrough-Setup.exe  usb-c-cable.txt  coffee.☕'; },
-    'cd .secret-eggs': function () { return 'Nice try. The eggs are hidden in the page, not the file system.'; },
-    'cat usb-c-cable.txt': function () { return 'It’s just a cable. But it’s OUR cable.'; },
     whoami: function () { return 'Someone with excellent taste in software.'; },
     uptime: function () { return 'Your Mac: way longer than it planned. You’re welcome. (Keep Mac awake)'; },
     ping: function () { return 'PING internet: 64 bytes via your phone, time=23 ms\n…the cable says hi.'; },
-    pwd: function () { return '/home/you/very/cool/website'; },
     date: function () { return new Date().toString() + '\n(Your Mac would know. It’s awake.)'; },
     hello: function () { return 'Hi! 👋 Type "help" if you’re lost.'; },
     hi: function () { return 'Hello! 👋'; },
@@ -835,6 +830,82 @@
     'make me a sandwich': function () { return 'What? Make it yourself.'; },
     '42': function () { return 'Yes. But what was the question?'; }
   };
+  /* A tiny pretend file system, so cd, ls, cat and pwd behave. */
+  function file(text) { return { file: true, text: text }; }
+  var FS = { dir: true, items: {
+    'Passthrough.dmg': file(function () { return '\u0000\u0007\u00ff… just kidding, it\u2019s a disk image. Type "download" to get the real one.'; }),
+    'Passthrough-Setup.exe': file(function () { return 'MZ\u0090… that\u2019s the Windows installer. Type "download" on a PC to get it.'; }),
+    'usb-c-cable.txt': file(function () { return 'It\u2019s just a cable. But it\u2019s OUR cable.'; }),
+    'coffee.\u2615': file(function () { return 'Careful, it\u2019s hot. (Type "coffee" for a fresh one.)'; }),
+    '.secret-eggs': { dir: true, items: {
+      'README.txt': file(function () { return 'The eggs are hidden in the page, not in here.\nBut found.txt keeps score, and hints.txt might help.'; }),
+      'found.txt': file(function () { return COMMANDS.eggs(); }),
+      'hints.txt': file(function () {
+        var missing = Object.keys(EGGS).filter(function (k) { return !found[k]; });
+        return missing.length ? missing.map(function (k) { return '\u2022 ' + HINTS[k]; }).join('\n') : 'Nothing left to hint. You found them all.';
+      })
+    } }
+  } };
+  var cwd = [];
+  function pathOf(parts) { return parts.length ? '~/' + parts.join('/') : '~'; }
+  function resolve(arg) {
+    var parts = (!arg || arg === '~' || arg.charAt(0) === '/' || arg.indexOf('~') === 0) ? [] : cwd.slice();
+    (arg || '').replace(/^~\/?/, '').split('/').forEach(function (seg) {
+      if (!seg || seg === '.') return;
+      if (seg === '..') parts.pop(); else parts.push(seg);
+    });
+    var node = FS;
+    for (var i = 0; i < parts.length; i++) {
+      if (!node.dir || !node.items.hasOwnProperty(parts[i])) return null;
+      node = node.items[parts[i]];
+    }
+    return { node: node, parts: parts };
+  }
+  function listing(node, all) {
+    // .secret-eggs shows even without -a: a teaser is no good if nobody sees it.
+    var names = Object.keys(node.items).filter(function (n) { return all || n.charAt(0) !== '.' || n === '.secret-eggs'; }).sort();
+    return (all ? ['.', '..'] : []).concat(names.map(function (n) { return n + (node.items[n].dir ? '/' : ''); })).join('   ') || '(empty)';
+  }
+  var FILECMDS = {
+    cd: function (args) {
+      var r = resolve(args[0]);
+      if (!r) return { err: 'cd: no such file or directory: ' + args[0] };
+      if (!r.node.dir) return { err: 'cd: not a directory: ' + args[0] };
+      cwd = r.parts; $('term-title').textContent = 'you@passthrough ' + pathOf(cwd) + ' zsh';
+      if (cwd[0] === '.secret-eggs') return 'Ooh, sneaky. Try "ls" and "cat README.txt".';
+      return null;
+    },
+    ls: function (args) {
+      var all = args.some(function (a) { return /^-\w*a/.test(a); });
+      var targets = args.filter(function (a) { return a.charAt(0) !== '-'; });
+      if (!targets.length) return listing(resolve('.').node, all);
+      var outs = [];
+      for (var i = 0; i < targets.length; i++) {
+        var r = resolve(targets[i]);
+        if (!r) return { err: 'ls: ' + targets[i] + ': No such file or directory' };
+        outs.push((targets.length > 1 ? targets[i] + ':\n' : '') + (r.node.dir ? listing(r.node, all) : targets[i]));
+      }
+      return outs.join('\n\n');
+    },
+    cat: function (args) {
+      if (!args.length) return { err: 'cat: give it a file to read. Try "ls".' };
+      var outs = [];
+      for (var i = 0; i < args.length; i++) {
+        var r = resolve(args[i]);
+        if (!r) return { err: 'cat: ' + args[i] + ': No such file or directory' };
+        if (r.node.dir) return { err: 'cat: ' + args[i] + ': Is a directory' };
+        outs.push(r.node.text());
+      }
+      return outs.join('\n');
+    },
+    pwd: function () { return '/home/you' + (cwd.length ? '/' + cwd.join('/') : ''); },
+    open: function (args) {
+      var r = resolve(args[0] || '.');
+      if (r && /\.(dmg|exe)$/i.test(r.parts[r.parts.length - 1] || '')) return COMMANDS.download();
+      return r ? 'Opened it in your imagination. Looks great.' : { err: 'open: ' + args[0] + ': No such file or directory' };
+    }
+  };
+
   function run(raw) {
     var cmd = raw.trim().replace(/\s+/g, ' ');
     print('$ ' + raw, 'cmd');
@@ -848,7 +919,12 @@
       return;
     }
     var f = COMMANDS[lower];
-    if (f) { var r = f(); if (r) print(r); } else print('zsh: command not found: ' + cmd.split(' ')[0] + '. Try "help".', 'err');
+    if (f) { var r = f(); if (r) print(r); return; }
+    var argv = cmd.split(' '), name = argv[0].toLowerCase(), args = argv.slice(1);
+    if (/^\.\/.+\.(dmg|exe)$/i.test(argv[0])) { name = 'open'; args = [argv[0]]; }
+    var fc = FILECMDS[name];
+    if (fc) { var res = fc(args); if (res && res.err) print(res.err, 'err'); else if (res) print(res); return; }
+    print('zsh: command not found: ' + argv[0] + '. Try "help".', 'err');
   }
   input.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { run(input.value); input.value = ''; }
@@ -856,6 +932,16 @@
     else if (e.key === 'ArrowDown') { if (hi < hist.length - 1) { hi++; input.value = hist[hi]; } else { hi = hist.length; input.value = ''; } e.preventDefault(); }
     else if (e.key === 'Escape') closeTerm();
     else if (e.key === 'l' && e.ctrlKey) { out.textContent = ''; e.preventDefault(); }
+    else if (e.key === 'Tab') {
+      // Tab completes a file or folder name, as a shell would.
+      e.preventDefault();
+      var v = input.value, cut = v.lastIndexOf(' ') + 1, word = v.slice(cut), slash = word.lastIndexOf('/');
+      var dir = resolve(word.slice(0, slash + 1) || '.'), stem = word.slice(slash + 1);
+      if (!dir || !dir.node.dir) return;
+      var hits = Object.keys(dir.node.items).filter(function (n) { return n.indexOf(stem) === 0 && (stem.charAt(0) === '.' || n.charAt(0) !== '.'); });
+      if (hits.length === 1) input.value = v.slice(0, cut) + word.slice(0, slash + 1) + hits[0] + (dir.node.items[hits[0]].dir ? '/' : ' ');
+      else if (hits.length > 1) { print('$ ' + v, 'cmd'); print(hits.join('   ')); }
+    }
   });
 
   /* ── Keys anywhere: backtick, Konami, typed words ── */
