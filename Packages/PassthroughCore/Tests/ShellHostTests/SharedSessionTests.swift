@@ -33,6 +33,9 @@ final class SharedSessionTests: XCTestCase {
         private var data = Data()
         private var endStatus: Int32?
         private var detachCount = 0
+        private var sizeList: [String] = []
+        /// Each size the session said it has, as "120x40".
+        var sizes: [String] { lock.lock(); defer { lock.unlock() }; return sizeList }
         var text: String { lock.lock(); defer { lock.unlock() }; return String(decoding: data, as: UTF8.self) }
         var bytes: Int { lock.lock(); defer { lock.unlock() }; return data.count }
         var exitStatus: Int32? { lock.lock(); defer { lock.unlock() }; return endStatus }
@@ -40,6 +43,7 @@ final class SharedSessionTests: XCTestCase {
         func shellOutput(_ data: Data, session: String) { lock.lock(); self.data.append(data); lock.unlock() }
         func shellEnded(session: String, exitStatus: Int32) { lock.lock(); endStatus = exitStatus; lock.unlock() }
         func shellDetached(session: String, generation: UInt64) { lock.lock(); detachCount += 1; lock.unlock() }
+        func shellResized(session: String, cols: Int, rows: Int) { lock.lock(); sizeList.append("\(cols)x\(rows)"); lock.unlock() }
     }
 
     private func wait(_ message: String, timeout: TimeInterval = 10, until condition: () -> Bool,
@@ -64,6 +68,18 @@ final class SharedSessionTests: XCTestCase {
         XCTAssertEqual(mac.detaches, 0, "a viewer is never taken over")
         manager.input(id, Data("exit 4\n".utf8))
         wait("both hear the end") { phone.exitStatus == 4 && mac.exitStatus == 4 }
+    }
+
+    /// A window joined beside a wider one keeps hearing the session's size:
+    /// the other's on joining, its own once it is typed into.
+    func testAJoiningViewerIsToldTheSessionsSizeAndWhenItChanges() throws {
+        let id = try manager.open(phoneLabel: "This Mac", cols: 120, rows: 40, origin: .mac)
+        let wide = Client(), narrow = Client()
+        try manager.attach(id, client: wide, cols: 120, rows: 40, shared: true)
+        try manager.attach(id, client: narrow, cols: 90, rows: 30, shared: true)
+        wait("told the wider window's size on joining") { narrow.sizes == ["120x40"] }
+        manager.input(id, Data("echo hi\n".utf8), from: narrow)
+        wait("both told once the narrow one is typed into") { narrow.sizes.last == "90x30" && wide.sizes.last == "90x30" }
     }
 
     func testASecondPhoneStillTakesOverTheFirstAndLeavesTheMacTerminal() throws {

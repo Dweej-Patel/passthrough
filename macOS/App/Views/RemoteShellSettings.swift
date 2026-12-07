@@ -821,6 +821,7 @@ private struct PhonesSection: View {
 
 private struct OpenSessionsSection: View {
     @EnvironmentObject private var shell: RemoteShellController
+    @Environment(\.openWindow) private var openWindow
     @State private var ending: ShellSessionInfo?
 
     var body: some View {
@@ -842,10 +843,13 @@ private struct OpenSessionsSection: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if terminal.macViewers == 0 {
-                        Button("Open in Terminal") { shell.openInTerminal(terminal.id) }
-                            .help("Show this session in a terminal window here. A phone attached to it keeps it too.")
-                    } else if terminal.origin == .phone {
+                    Button("Open") {
+                        shell.shellsWindowFocus = terminal.id
+                        openWindow(id: ShellsWindow.id)
+                        NSApp.activate()
+                    }
+                    .help("Show this session in Passthrough's Shells window. A phone attached to it keeps it too.")
+                    if terminal.origin == .phone, terminal.macViewers > 0 {
                         Button("Stop Showing Here") { shell.stopShowingHere(terminal.id) }
                             .help("Stop showing this session in terminal windows here. It keeps running for the phone.")
                     }

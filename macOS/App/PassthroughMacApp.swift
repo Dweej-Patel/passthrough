@@ -27,6 +27,13 @@ struct PassthroughMacApp: App {
                 .environmentObject(session.shell)
         }
 
+        Window("Shells", id: ShellsWindow.id) {
+            ShellsWindow()
+                .environmentObject(session.shell)
+        }
+        .defaultSize(width: 1100, height: 680)
+        .commands { ShellsCommands() }
+
         Window("Shell History", id: ShellHistoryWindow.id) {
             ShellHistoryWindow()
                 .environmentObject(session.shell)

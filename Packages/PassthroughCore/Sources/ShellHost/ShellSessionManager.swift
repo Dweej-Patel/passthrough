@@ -20,11 +20,17 @@ public protocol ShellAttachment: AnyObject, Sendable {
     /// then (Claude Code's "done") is seen. A phone says so; a terminal
     /// window on the Mac is on its screen.
     var isLooking: Bool { get }
+    /// The session's terminal is this many columns and rows now: on attach,
+    /// before the replay, and as whoever it follows changes. A client that
+    /// can't change its own size to match (a window joined beside a wider
+    /// one) draws at this size so lines wrap where the program put them.
+    func shellResized(session: String, cols: Int, rows: Int)
 }
 
 public extension ShellAttachment {
     func shellReplaying(session: String) {}
     func shellReplayed(session: String) {}
+    func shellResized(session: String, cols: Int, rows: Int) {}
     var isLooking: Bool { true }
 }
 
@@ -43,6 +49,8 @@ public struct ShellSessionDetail: Equatable, Sendable, Identifiable {
     public var macViewers: Int
     /// The phone or computer that opened it (its shell id); nil for one of this Mac's own terminals.
     public var openedBy: String? = nil
+    /// Its shell's process, for the Mac to see which folder it is in; nil once it has ended.
+    public var processID: Int32? = nil
     public var id: String { info.id }
 }
 
@@ -261,7 +269,7 @@ public final class ShellSessionManager: @unchecked Sendable {
         queue.sync {
             order.compactMap { table[$0] }.map {
                 ShellSessionDetail(info: themed($0.info), origin: $0.origin, phoneAttached: $0.attachment != nil, macViewers: $0.viewers.count,
-                                   openedBy: $0.openedBy)
+                                   openedBy: $0.openedBy, processID: $0.running ? $0.process.pid : nil)
             }
         }
     }
@@ -364,6 +372,8 @@ public final class ShellSessionManager: @unchecked Sendable {
                session.scrollback.isPartial, session.scrollback.modes.isAlternateScreen {
                 redraw(session)
             }
+            let current = session.size
+            callouts.async { client.shellResized(session: id, cols: Int(current.cols), rows: Int(current.rows)) }
             callouts.async { client.shellReplaying(session: id) }
             var offset = 0
             while offset < replay.count {
@@ -554,6 +564,10 @@ public final class ShellSessionManager: @unchecked Sendable {
         session.size = size
         session.process.resize(cols: size.cols, rows: size.rows)
         session.writer.resize(cols: Int(size.cols), rows: Int(size.rows), at: Date())
+        let id = session.id
+        for client in session.clients {
+            callouts.async { client.shellResized(session: id, cols: Int(size.cols), rows: Int(size.rows)) }
+        }
     }
 
     /// Has the program draw its whole screen again. Programs do that when

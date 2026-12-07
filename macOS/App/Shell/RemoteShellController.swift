@@ -696,6 +696,60 @@ final class RemoteShellController: ObservableObject {
         ptLog(.info, "shell: closed a session from this Mac")
     }
 
+    /// Ends several sessions at once (the Shells window's Clean Up).
+    func close(_ ids: [String]) {
+        guard let manager, !ids.isEmpty else { return }
+        for id in ids { manager.close(id) }
+        ptLog(.info, "shell: closed \(ids.count) sessions from this Mac")
+    }
+
+    /// Names a session, here and for every phone and computer listing it. An empty name goes back to its title.
+    func rename(_ id: String, to name: String) { manager?.rename(id, to: name) }
+
+    // MARK: The Shells window
+
+    /// The session the Shells window shows next: the panel's Open sets it, then opens the window.
+    @Published var shellsWindowFocus: String?
+
+    /// The running sessions as they are this moment, with when each last
+    /// printed anything: `terminals` is only refreshed as sessions open, end
+    /// or change hands, so its times can be old.
+    func freshTerminals() -> [ShellSessionDetail] {
+        (manager?.details ?? []).filter(\.info.running)
+    }
+
+    /// Running sessions with no output for at least `idle`: nobody has typed
+    /// in them (typing echoes) and nothing in them has run since.
+    func idleTerminals(for idle: TimeInterval, now: Date = Date()) -> [ShellSessionDetail] {
+        let cutoff = now.timeIntervalSince1970 - idle
+        return freshTerminals().filter { $0.info.lastOutputAt <= cutoff }
+    }
+
+    /// Shows a session in a view inside this app, beside whoever else has it,
+    /// as a terminal window on this Mac does. False if it's gone.
+    func attachHere(_ id: String, client: ShellAttachment, cols: Int, rows: Int) -> Bool {
+        guard let manager else { return false }
+        do {
+            try manager.attach(id, client: client, cols: cols, rows: rows, shared: true)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func detachHere(_ client: ShellAttachment) { manager?.detach(client: client) }
+
+    func typeHere(_ id: String, _ data: Data, from client: ShellAttachment) { manager?.input(id, data, from: client) }
+
+    func resizeHere(_ id: String, cols: Int, rows: Int, from client: ShellAttachment) {
+        manager?.resize(id, cols: cols, rows: rows, from: client)
+    }
+
+    /// The view has more output waiting to draw than it should hold: the shell waits meanwhile.
+    nonisolated func pauseHere(_ id: String, _ paused: Bool, by client: ShellAttachment) {
+        manager?.setOutputPaused(id, paused, by: client)
+    }
+
     // MARK: Terminals on this Mac
 
     nonisolated private static var supportFolder: URL {
