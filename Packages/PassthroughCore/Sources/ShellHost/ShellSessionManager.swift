@@ -49,8 +49,6 @@ public struct ShellSessionDetail: Equatable, Sendable, Identifiable {
     public var macViewers: Int
     /// The phone or computer that opened it (its shell id); nil for one of this Mac's own terminals.
     public var openedBy: String? = nil
-    /// Its shell's process, for the Mac to see which folder it is in; nil once it has ended.
-    public var processID: Int32? = nil
     public var id: String { info.id }
 }
 
@@ -175,7 +173,21 @@ public final class ShellSessionManager: @unchecked Sendable {
             ShellSessionInfo(id: id, title: shownTitle, startedAt: startedAt.timeIntervalSince1970,
                              lastOutputAt: lastOutputAt.timeIntervalSince1970, running: running, exitStatus: exitStatus,
                              waiting: running ? question : nil, origin: origin == .mac ? ShellSessionInfo.originMac : nil,
-                             theme: theme, status: running ? status : nil, lastLine: lastLine)
+                             theme: theme, status: running ? status : nil, lastLine: lastLine, place: place)
+        }
+
+        /// Where its shell was when last looked, and when that was.
+        private var lastPlace: ShellPlace?
+        private var placeReadAt = Date.distantPast
+
+        /// Where its shell is. Read at most every couple of seconds, since the
+        /// list is asked for far more often than a shell changes folder or
+        /// branch; an ended session keeps the place it ended in.
+        private var place: ShellPlace? {
+            guard running, Date().timeIntervalSince(placeReadAt) > 2 else { return lastPlace }
+            placeReadAt = Date()
+            if let found = ShellPlace.of(processID: process.pid) { lastPlace = found }
+            return lastPlace
         }
 
         /// The question it waits on: what the program says when it reports
@@ -269,7 +281,7 @@ public final class ShellSessionManager: @unchecked Sendable {
         queue.sync {
             order.compactMap { table[$0] }.map {
                 ShellSessionDetail(info: themed($0.info), origin: $0.origin, phoneAttached: $0.attachment != nil, macViewers: $0.viewers.count,
-                                   openedBy: $0.openedBy, processID: $0.running ? $0.process.pid : nil)
+                                   openedBy: $0.openedBy)
             }
         }
     }

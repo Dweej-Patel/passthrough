@@ -158,6 +158,13 @@ these steps as written and check each one before building.
 
 ### Added
 
+* **iPhone: shells listed by project.** The Shells tab puts a computer's
+  shells under the project each is in, worktrees of one repository together,
+  most recently active first,
+  with the branch beside each and a picture of what it runs. Shells with no
+  output for over a day are listed apart, with one button that ends them all.
+  The Mac tells the phone where each shell is (`place` in the session list,
+  `protocol/README.md`); with an older Mac, or a PC, the list is as before.
 * **Mac: a Shells window.** Every shell running on the Mac in one window,
   opened from the menu-bar panel's shells line or a shell's *Open*: the list
   down the side and the selected shell live beside it, typed into right there

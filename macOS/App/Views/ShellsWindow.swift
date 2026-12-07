@@ -391,7 +391,7 @@ struct ShellsWindow: View {
         var needsYou = 0
         for terminal in shell.freshTerminals() {
             times[terminal.id] = terminal.info.lastOutputAt
-            if let processID = terminal.processID { found[terminal.id] = ShellPlace.of(processID: processID) }
+            if let place = terminal.info.place { found[terminal.id] = place }
             if terminal.info.waiting != nil || terminal.info.status?.isBlocked == true { needsYou += 1 }
         }
         if times != lastOutput { lastOutput = times }

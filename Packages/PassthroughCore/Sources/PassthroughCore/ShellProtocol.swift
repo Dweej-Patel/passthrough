@@ -334,19 +334,43 @@ public struct ShellSessionInfo: Codable, Equatable, Sendable {
     /// password), for naming it after what it is doing now; `title` is the
     /// first such line. Absent until one is typed, and from older hosts.
     public var lastLine: String?
+    /// The folder its shell is in and the checkout around it, for listing
+    /// sessions by project. Absent when the host can't tell, and from older hosts.
+    public var place: ShellPlace?
 
     public static let originMac = "mac"
 
     public init(id: String, title: String, startedAt: Double, lastOutputAt: Double, running: Bool, exitStatus: Int32? = nil,
                 waiting: String? = nil, origin: String? = nil, theme: ShellTheme? = nil, status: ShellStatus? = nil,
-                shell: String? = nil, lastLine: String? = nil) {
+                shell: String? = nil, lastLine: String? = nil, place: ShellPlace? = nil) {
         self.id = id; self.title = title; self.startedAt = startedAt; self.lastOutputAt = lastOutputAt
         self.running = running; self.exitStatus = exitStatus; self.waiting = waiting; self.origin = origin; self.theme = theme
-        self.status = status; self.shell = shell; self.lastLine = lastLine
+        self.status = status; self.shell = shell; self.lastLine = lastLine; self.place = place
     }
 
     /// Started in a terminal window on the Mac.
     public var isOnMac: Bool { origin == Self.originMac }
+}
+
+/// Where a session's shell is: its folder, and the checkout and branch around
+/// it when it is in one. The host reads it; everything that lists sessions
+/// groups them by `group`.
+public struct ShellPlace: Codable, Equatable, Sendable {
+    /// The shell's working directory.
+    public var directory: String
+    /// What its sessions are listed under: the main checkout's path (the same
+    /// for every worktree of it), or the folder itself outside a checkout.
+    public var group: String
+    /// The checkout's folder name ("passthrough"), or the folder's.
+    public var project: String
+    /// The branch checked out, or the start of the commit when detached.
+    public var branch: String?
+    /// The worktree's folder name, in a linked worktree.
+    public var worktree: String?
+
+    public init(directory: String, group: String, project: String, branch: String? = nil, worktree: String? = nil) {
+        self.directory = directory; self.group = group; self.project = project; self.branch = branch; self.worktree = worktree
+    }
 }
 
 /// What a program in a session reports about itself (OSC 7501, the Program
