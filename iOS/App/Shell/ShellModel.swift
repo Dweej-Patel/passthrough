@@ -819,6 +819,26 @@ final class ShellModel: ObservableObject {
         guard let mac = clientMacID ?? selectedMacID else { return }
         sessionNames.rename(id, on: mac, to: name, title: title)
         saveSessionNames()
+        // The Mac takes the name too, so it shows there and on other phones.
+        // One that can't (older, or the session has ended) leaves it here.
+        if !renameUnsupported, let client, sessions.contains(where: { $0.id == id && $0.running }) {
+            renamesAsked += 1
+            client.rename(id, to: name)
+        }
+    }
+
+    /// Renames sent that the Mac hasn't shown or refused yet, and whether it refused one (an older Mac).
+    private var renamesAsked = 0
+    private var renameUnsupported = false
+
+    /// Forgets names kept here that the Mac now shows itself.
+    private func dropNamesTheMacShows(_ list: [ShellSessionInfo]) {
+        guard let mac = clientMacID ?? selectedMacID else { return }
+        var names = sessionNames
+        for session in list where names.name(session.id, on: mac) == session.title {
+            names.rename(session.id, on: mac, to: "", title: session.title)
+        }
+        if names != sessionNames { sessionNames = names; saveSessionNames() }
     }
 
     private func saveSessionNames() {
@@ -970,6 +990,8 @@ final class ShellModel: ObservableObject {
             timelineUnsupported = false
         case let .sessions(list):
             sessions = list
+            renamesAsked = 0
+            dropNamesTheMacShows(list)
             let ids = Set(list.map(\.id))
             if let mac = clientMacID ?? selectedMacID {
                 var hidden = hiddenSessions
@@ -1039,6 +1061,10 @@ final class ShellModel: ObservableObject {
             guard isPendingTranscript(session, ref: ref) else { return }
             pendingTranscripts[session]?.replay.add(data)
             if done { finishTranscript(session, pendingTranscripts[session]?.replay.chunks) }
+        case .failed(.badRequest, nil) where renamesAsked > 0 && !timelineLoading:
+            // An older Mac doesn't know `rename`: the name stays on this phone.
+            renamesAsked = 0
+            renameUnsupported = true
         case .failed(.badRequest, nil) where timelineLoading:
             timelineLoading = false
             timelineUnsupported = true
@@ -1055,6 +1081,8 @@ final class ShellModel: ObservableObject {
         case let .disconnected(error):
             let dropped = reach == .ready
             client = nil
+            renamesAsked = 0
+            renameUnsupported = false   // the Mac may be newer when it's back
             reattachIfRefused = false
             path = nil
             pendingControls = [:]

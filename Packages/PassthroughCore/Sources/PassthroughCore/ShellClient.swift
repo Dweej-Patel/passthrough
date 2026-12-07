@@ -461,6 +461,14 @@ public final class ShellClient: @unchecked Sendable {
         command(m)
     }
 
+    /// Names a running session on the Mac, for everyone who lists it; an empty
+    /// name goes back to its title. An older Mac answers `.failed(.badRequest)`.
+    public func rename(_ session: String, to name: String) {
+        var m = ShellEnvelope(t: ShellEnvelope.rename)
+        m.session = session; m.name = name
+        command(m)
+    }
+
     public func requestHistory() { command(ShellEnvelope(t: ShellEnvelope.history)) }
 
     /// Asks the Mac to turn Keep awake on or off. The new state comes back as

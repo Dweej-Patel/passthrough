@@ -304,6 +304,26 @@ final class ShellSessionManagerTests: XCTestCase {
         wait("second command run") { String(decoding: (try? store.output(of: id)) ?? Data(), as: UTF8.self).contains("other\r\n") }
         XCTAssertEqual(info(id)?.title, "echo hello")
         XCTAssertEqual(store.entries().first { $0.id == id }?.title, "echo hello")
+        // The title stays the first line; the last line follows what is typed.
+        wait("last line follows") { info(id)?.lastLine == "echo other" }
+    }
+
+    /// A name given to a session replaces its title for everyone, in the list
+    /// and its history entry, and clearing it brings the title back.
+    func testARenamedSessionShowsItsNameUntilCleared() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
+        manager.input(id, Data("echo hello\r".utf8))
+        wait("title set") { info(id)?.title == "echo hello" }
+        manager.rename(id, to: "  deploy\nscript  ")
+        wait("renamed") { info(id)?.title == "deploy script" }
+        XCTAssertEqual(store.entries().first { $0.id == id }?.title, "deploy script")
+        // What is typed next doesn't take the name away.
+        manager.input(id, Data("echo other\r".utf8))
+        wait("last line follows") { info(id)?.lastLine == "echo other" }
+        XCTAssertEqual(info(id)?.title, "deploy script")
+        manager.rename(id, to: "")
+        wait("back to its title") { info(id)?.title == "echo hello" }
+        XCTAssertEqual(store.entries().first { $0.id == id }?.title, "echo hello")
     }
 
     /// A line typed at a no-echo prompt (a password) never becomes the title;
@@ -320,6 +340,7 @@ final class ShellSessionManagerTests: XCTestCase {
         wait("read finished") { String(decoding: (try? store.output(of: id)) ?? Data(), as: UTF8.self).contains("read-done") }
         Thread.sleep(forTimeInterval: 0.2)
         XCTAssertEqual(info(id)?.title, "~")
+        XCTAssertNil(info(id)?.lastLine)
         manager.input(id, Data("echo visible\r".utf8))
         wait("echoed command is the title") { info(id)?.title == "echo visible" }
         XCTAssertFalse(store.entries().contains { $0.title.contains("hunter2") })

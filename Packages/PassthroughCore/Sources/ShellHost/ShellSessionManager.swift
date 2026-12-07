@@ -100,16 +100,22 @@ public final class ShellSessionManager: @unchecked Sendable {
         let writer: TranscriptWriter
         var scrollback = ScrollbackBuffer(capacity: RemoteShell.scrollbackBytes)
         var title = "~"
+        /// The name someone gave it (`rename`), shown in place of `title`.
+        var givenName: String?
+        var shownTitle: String { givenName ?? title }
         var typed = Data()          // the line being typed, until the title is known
         var titleKnown = false
+        /// The latest typed line the shell echoed back (`ShellSessionInfo.lastLine`).
+        var lastLine: String?
         /// Output bytes received so far, to find what arrived since a point.
         var outputCount = 0
         /// `outputCount` when the line in `typed` started.
         var lineStart: Int?
         /// Where the input is inside an escape sequence (arrow keys and the like).
         var inputEscape = InputEscape.none
-        /// A typed line waiting to be seen echoed before it becomes the title:
-        /// the text, where its output starts, and until when it may show up.
+        /// A typed line waiting to be seen echoed before it becomes the title
+        /// (the first one) and the last line: the text, where its output
+        /// starts, and until when it may show up.
         var pendingTitle: (text: String, from: Int, until: Int)?
         var lastOutputAt: Date
         /// The last few KB of output since the last input, to look for a
@@ -158,10 +164,10 @@ public final class ShellSessionManager: @unchecked Sendable {
         }
 
         var info: ShellSessionInfo {
-            ShellSessionInfo(id: id, title: title, startedAt: startedAt.timeIntervalSince1970,
+            ShellSessionInfo(id: id, title: shownTitle, startedAt: startedAt.timeIntervalSince1970,
                              lastOutputAt: lastOutputAt.timeIntervalSince1970, running: running, exitStatus: exitStatus,
                              waiting: running ? question : nil, origin: origin == .mac ? ShellSessionInfo.originMac : nil,
-                             theme: theme, status: running ? status : nil)
+                             theme: theme, status: running ? status : nil, lastLine: lastLine)
         }
 
         /// The question it waits on: what the program says when it reports
@@ -439,7 +445,7 @@ public final class ShellSessionManager: @unchecked Sendable {
             // A terminal's answers alone: nobody typed, so nothing was answered either.
             guard !typed.isEmpty else { return }
             markResultSeen(session)
-            if !session.titleKnown { learnTitle(from: typed, session: session) }
+            learnTitle(from: typed, session: session)
             // Someone answered: it isn't waiting any more, and only what
             // comes next can ask again.
             session.tail.removeAll(keepingCapacity: true)
@@ -494,6 +500,21 @@ public final class ShellSessionManager: @unchecked Sendable {
             } else {
                 release(session, from: client)
             }
+        }
+    }
+
+    /// Names a running session: everyone listing it, and its recording, shows
+    /// `name` (one line, at most `ShellSessionNames.maxLength` characters) in
+    /// place of its title. An empty name goes back to the title.
+    public func rename(_ id: String, to name: String) {
+        queue.async { [self] in
+            guard let session = table[id], session.running else { return }
+            let cleaned = ShellSessionNames.cleaned(name)
+            let given = cleaned.isEmpty ? nil : cleaned
+            guard given != session.givenName else { return }
+            session.givenName = given
+            session.writer.setTitle(session.shownTitle)
+            notifyChange()
         }
     }
 
@@ -782,8 +803,9 @@ public final class ShellSessionManager: @unchecked Sendable {
         }
     }
 
-    /// The first typed line the shell echoed back becomes the title, so a
-    /// line typed at a no-echo prompt (a password) never does. Only printable
+    /// The first typed line the shell echoed back becomes the title, and each
+    /// one the last line, so a line typed at a no-echo prompt (a password)
+    /// is never either. Only printable
     /// input counts; escape sequences (arrow keys…) are skipped whole, and
     /// ctrl-C or ctrl-U start the line over.
     private func learnTitle(from data: Data, session: Session) {
@@ -812,7 +834,6 @@ public final class ShellSessionManager: @unchecked Sendable {
                 guard !line.isEmpty else { continue }
                 session.pendingTitle = (String(line.prefix(Self.titleLimit)), from, session.outputCount + Self.echoWindow)
                 adoptEchoedTitle(session)
-                if session.titleKnown { return }
             case 0x03, 0x15:
                 session.typed = Data()
                 session.lineStart = nil
@@ -828,17 +849,22 @@ public final class ShellSessionManager: @unchecked Sendable {
         }
     }
 
-    /// Makes the pending line the title if the output since it was typed shows
-    /// it (escape sequences aside); drops it once its echo window has passed.
+    /// Makes the pending line the last line, and the title if there is none
+    /// yet, if the output since it was typed shows it (escape sequences
+    /// aside); drops it once its echo window has passed.
     private func adoptEchoedTitle(_ session: Session) {
-        guard let pending = session.pendingTitle, !session.titleKnown else { return }
+        guard let pending = session.pendingTitle else { return }
         let since = min(session.outputCount - pending.from, RemoteShell.scrollbackBytes)
         if Self.echoShows(pending.text, in: session.scrollback.contents.suffix(since)) {
             session.pendingTitle = nil
-            session.title = pending.text
-            session.titleKnown = true
-            session.writer.setTitle(session.title)
-            notifyChange()
+            let changed = !session.titleKnown || session.lastLine != pending.text
+            session.lastLine = pending.text
+            if !session.titleKnown {
+                session.title = pending.text
+                session.titleKnown = true
+                session.writer.setTitle(session.shownTitle)
+            }
+            if changed { notifyChange() }
         } else if session.outputCount >= pending.until {
             session.pendingTitle = nil
         }
