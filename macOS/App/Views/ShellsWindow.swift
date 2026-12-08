@@ -21,7 +21,6 @@ struct ShellsWindow: View {
     @State private var lastOutput: [String: Double] = [:]
     /// The folder, checkout and branch each session's shell is in.
     @State private var places: [String: ShellPlace] = [:]
-    @State private var placeLookup = PlaceLookup()
     @State private var query = ""
     @State private var renaming: ShellSessionDetail?
     @State private var newName = ""
@@ -404,45 +403,18 @@ struct ShellsWindow: View {
 
     private func refresh() {
         var times: [String: Double] = [:]
-        var processes: [String: Int32] = [:]
+        // Where each is comes read already (`ShellSessionManager.readPlaces`), off this thread.
+        var found: [String: ShellPlace] = [:]
         var needsYou = 0
         for terminal in shell.freshTerminals() {
             times[terminal.id] = terminal.info.lastOutputAt
-            if let processID = terminal.processID { processes[terminal.id] = processID }
+            if let place = terminal.info.place { found[terminal.id] = place }
             if terminal.info.waiting != nil || terminal.info.status?.isBlocked == true { needsYou += 1 }
         }
         if times != lastOutput { lastOutput = times }
-        findPlaces(of: processes)
+        if found != places { places = found }
         // The Dock icon counts the shells waiting on someone.
         NSApp.dockTile.badgeLabel = needsYou > 0 ? "\(needsYou)" : nil
-    }
-
-    /// Reads where each shell is, off the main thread: a shell can be in a
-    /// folder on a disk that is asleep or a network share that has gone, and
-    /// reading there waits. One lookup at a time; a newer ask waits its turn
-    /// and replaces any still waiting.
-    private func findPlaces(of processes: [String: Int32]) {
-        let lookup = placeLookup
-        guard !lookup.busy else { lookup.next = processes; return }
-        lookup.busy = true
-        PlaceLookup.queue.async {
-            let found = processes.compactMapValues { ShellPlace.of(processID: $0) }
-            DispatchQueue.main.async {
-                lookup.busy = false
-                if found != places { places = found }
-                if let next = lookup.next {
-                    lookup.next = nil
-                    findPlaces(of: next)
-                }
-            }
-        }
-    }
-
-    /// The lookup under way (`findPlaces`). Used on the main thread only.
-    private final class PlaceLookup {
-        static let queue = DispatchQueue(label: "passthrough.shells.places", qos: .utility)
-        var busy = false
-        var next: [String: Int32]?
     }
 
     /// The session the panel asked to open, once it's listed.

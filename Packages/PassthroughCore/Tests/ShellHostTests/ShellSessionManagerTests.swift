@@ -367,6 +367,17 @@ final class ShellSessionManagerTests: XCTestCase {
         XCTAssertEqual(info(id)?.lastLine, "echo visible")
     }
 
+    /// Where a shell is comes with the list once read, and again when it
+    /// changes folder, read away from the session's own work.
+    func testASessionsPlaceIsListedAndFollowsItsFolder() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
+        wait("place read") { info(id)?.place != nil }
+        XCTAssertEqual(info(id)?.place?.directory.hasSuffix("/tmp"), true)
+        manager.input(id, Data("cd /usr\r".utf8))
+        wait("place follows the folder", timeout: 15) { info(id)?.place?.directory == "/usr" }
+        XCTAssertEqual(info(id)?.place?.project, "usr")
+    }
+
     /// Saving the rename prompt as it came (it is filled in with the title)
     /// names nothing: the title still follows the first command.
     func testRenamingToTheTitleGivesNoName() throws {

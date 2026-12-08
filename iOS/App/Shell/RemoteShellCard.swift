@@ -10,6 +10,8 @@ struct RemoteShellCard: View {
     @EnvironmentObject private var router: ShellRouter
     /// The session being renamed, while the prompt is up.
     @State private var renaming: ShellSessionInfo?
+    /// The idle sessions about to be ended, while the question is up.
+    @State private var clearing: [String]?
 
     private var selectedMacName: String {
         shell.macs.first { $0.macID == shell.selectedMacID }?.macName ?? shell.words.your
@@ -30,6 +32,13 @@ struct RemoteShellCard: View {
         }
         .animation(.easeInOut(duration: 0.2), value: shell.reach)
         .shellRenamePrompt($renaming, shell: shell)
+        .confirmationDialog("End the idle shells?", isPresented: Binding(get: { clearing != nil }, set: { if !$0 { clearing = nil } }),
+                            titleVisibility: .visible, presenting: clearing) { ids in
+            Button(ids.count == 1 ? "End 1 shell" : "End \(ids.count) shells", role: .destructive) { clear(ids) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("They have had no output for over a day. Whatever is running in them stops.")
+        }
     }
 
     /// Which Mac, and how it's reached: "● MacBook Pro ⌃⌄ · via relay".
@@ -95,9 +104,21 @@ struct RemoteShellCard: View {
                 }
             } else {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
+                    let layout = ShellGrouping.layout(shell.visibleSessions, now: context.date.timeIntervalSince1970)
+                    // Headings only once the computer says where its shells are.
+                    let headed = layout.projects.contains { $0.project != nil }
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(shell.visibleSessions, id: \.id) { session in
-                            row(session, now: context.date)
+                        ForEach(layout.projects) { group in
+                            if headed { heading(group.project ?? "Elsewhere", icon: "folder.fill", count: group.sessions.count) }
+                            ForEach(group.sessions, id: \.id) { session in
+                                row(session, now: context.date)
+                            }
+                        }
+                        if !layout.idle.isEmpty {
+                            idleHeading(layout.idle)
+                            ForEach(layout.idle, id: \.id) { session in
+                                row(session, now: context.date)
+                            }
                         }
                     }
                 }
@@ -159,25 +180,83 @@ struct RemoteShellCard: View {
         .font(.subheadline)
     }
 
+    /// A project's name over its shells: "▪ passthrough  3".
+    private func heading(_ title: String, icon: String, count: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.caption2).accessibilityHidden(true)
+            Text(title).font(.caption.weight(.semibold)).lineLimit(1)
+            Text("\(count)").font(.caption).monospacedDigit().foregroundStyle(.tertiary)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.top, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(count) \(count == 1 ? "shell" : "shells")")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The shells gone quiet for a day, with one button that clears them out.
+    private func idleHeading(_ idle: [ShellSessionInfo]) -> some View {
+        HStack(spacing: 6) {
+            heading("Idle for over a day", icon: "moon.zzz.fill", count: idle.count)
+            Button("End all") { clearing = idle.map(\.id) }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PTColor.problem)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .padding(.top, 10)
+                .accessibilityLabel("End all \(idle.count) idle shells")
+        }
+    }
+
+    /// Ends the running ones and takes the finished ones off the list: only
+    /// those still idle now, since one may have printed while the question was up.
+    private func clear(_ ids: [String]) {
+        let stillIdle = Set(ShellGrouping.layout(shell.visibleSessions, now: Date().timeIntervalSince1970).idle.map(\.id))
+        for session in shell.visibleSessions where ids.contains(session.id) && stillIdle.contains(session.id) {
+            if session.running { shell.close(session.id) } else { shell.remove(session.id) }
+        }
+    }
+
+    /// What the shell runs, as a small tile; what needs someone or finished unseen is marked on its corner.
+    @ViewBuilder private func tile(_ session: ShellSessionInfo) -> some View {
+        let program = ShellProgram.of(title: session.title)
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(program.color.gradient)
+            .frame(width: 28, height: 28)
+            .overlay { Image(systemName: program.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white) }
+            .saturation(session.running ? 1 : 0)
+            .opacity(session.running ? 1 : 0.5)
+            .overlay(alignment: .topTrailing) {
+                if session.isAsking {
+                    NeedsYouDot().frame(width: 12, height: 12).offset(x: 4, y: -4)
+                } else if let status = session.status, session.running, status.isUnseenResult {
+                    // Finished while nobody was looking (what the program reports, e.g. Claude Code).
+                    Image(systemName: status.state == ShellStatus.error ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white, status.state == ShellStatus.error ? PTColor.problem : PTColor.tint)
+                        .offset(x: 5, y: -5)
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    /// The branch its shell is on, before its status: "⑂ dev · running · 4m". A question it waits on stands alone.
+    private func statusLine(_ session: ShellSessionInfo, now: Date) -> Text {
+        let status = Text(Self.status(session, now: now, kind: shell.selectedKind))
+        guard !session.isAsking, let branch = session.place?.branch ?? session.place?.worktree else { return status }
+        return Text(Image(systemName: "arrow.triangle.branch")) + Text(" \(branch) · ") + status
+    }
+
     private func row(_ session: ShellSessionInfo, now: Date) -> some View {
         HStack(spacing: 12) {
             Button { router.terminal = .attach(session.id) } label: {
                 HStack(spacing: 12) {
-                    if session.isAsking {
-                        NeedsYouDot().frame(width: 16, height: 16)
-                    } else if let status = session.status, session.running, status.isUnseenResult {
-                        // Finished while nobody was looking (what the program reports, e.g. Claude Code).
-                        Image(systemName: status.state == ShellStatus.error ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                            .font(.body)
-                            .foregroundStyle(status.state == ShellStatus.error ? PTColor.problem : PTColor.tint)
-                            .frame(width: 16, height: 16)
-                            .accessibilityHidden(true)
-                    } else {
-                        PTStatusDot(color: session.running ? PTColor.tint : .secondary.opacity(0.5), live: session.running)
-                    }
+                    tile(session)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(shell.title(of: session)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text(Self.status(session, now: now, kind: shell.selectedKind)).font(.caption).foregroundStyle(.secondary)
+                        // One line: a long branch name gives way in its middle.
+                        statusLine(session, now: now).font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 0)
                 }

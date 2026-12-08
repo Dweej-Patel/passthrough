@@ -49,8 +49,6 @@ public struct ShellSessionDetail: Equatable, Sendable, Identifiable {
     public var macViewers: Int
     /// The phone or computer that opened it (its shell id); nil for one of this Mac's own terminals.
     public var openedBy: String? = nil
-    /// Its shell's process, for the Mac to see which folder it is in; nil once it has ended.
-    public var processID: Int32? = nil
     public var id: String { info.id }
 }
 
@@ -178,8 +176,17 @@ public final class ShellSessionManager: @unchecked Sendable {
             ShellSessionInfo(id: id, title: shownTitle, startedAt: startedAt.timeIntervalSince1970,
                              lastOutputAt: lastOutputAt.timeIntervalSince1970, running: running, exitStatus: exitStatus,
                              waiting: running ? question : nil, origin: origin == .mac ? ShellSessionInfo.originMac : nil,
-                             theme: theme, status: running ? status : nil, lastLine: lastLine)
+                             theme: theme, status: running ? status : nil, lastLine: lastLine, place: place)
         }
+
+        /// Where its shell is, as `readPlaces` last found it; an ended
+        /// session keeps the place it ended in.
+        var place: ShellPlace?
+        /// A reading of its place is under way (`readPlaces`).
+        var readingPlace = false
+        /// `outputCount` when its place was last read: a shell that has printed
+        /// nothing since (no prompt, so no `cd`) is where it was.
+        var placeReadAt = -1
 
         /// The question it waits on: what the program says when it reports
         /// its status (nothing while it isn't blocked), else what its screen
@@ -276,7 +283,7 @@ public final class ShellSessionManager: @unchecked Sendable {
             order.compactMap { table[$0] }.map {
                 ShellSessionDetail(info: themed($0.info), origin: $0.origin, phoneAttached: $0.attachment != nil,
                                    macViewers: $0.viewers.filter { !$0.watching }.count,
-                                   openedBy: $0.openedBy, processID: $0.running ? $0.process.pid : nil)
+                                   openedBy: $0.openedBy)
             }
         }
     }
@@ -338,8 +345,56 @@ public final class ShellSessionManager: @unchecked Sendable {
             process.start()
             ptLog(.info, "shell: opened session")
             notifyChange()
+            schedulePlaces()
         }
         return id
+    }
+
+    // MARK: Where each shell is
+
+    /// Where the running shells are is read away from `queue`: reading a
+    /// folder on a disk that is asleep, or a network share that has gone, can
+    /// wait a long time, and nothing else (input, output, the list, the other
+    /// shells' places) may wait with it. Each shell is read on its own, at
+    /// most one reading at a time, and only when it has printed something
+    /// since the last (a `cd` or a `git switch` ends with a prompt), so a shell
+    /// left alone is not read again and its disk is left alone too.
+    static let placeInterval: TimeInterval = 3
+    private var placesScheduled = false  // queue-confined
+
+    /// On `queue`: looks for shells to read again after `delay`, unless a look is already due.
+    private func schedulePlaces(after delay: TimeInterval = 0) {
+        guard !placesScheduled else { return }
+        placesScheduled = true
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            placesScheduled = false
+            readPlaces()
+        }
+    }
+
+    /// On `queue`: starts a reading for each running shell that printed since
+    /// its last one and has none under way, and looks again in a few seconds
+    /// while any shell runs (the next `open` starts the looking again).
+    private func readPlaces() {
+        let running = table.values.filter(\.running)
+        guard !running.isEmpty else { return }
+        for session in running where !session.readingPlace && session.placeReadAt != session.outputCount {
+            session.readingPlace = true
+            session.placeReadAt = session.outputCount
+            let id = session.id, pid = session.process.pid
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let place = ShellPlace.of(processID: pid)
+                self?.queue.async { [weak self] in
+                    guard let self, let session = table[id] else { return }
+                    session.readingPlace = false
+                    guard let place, session.running, session.place != place else { return }
+                    session.place = place
+                    notifyChange()
+                }
+            }
+        }
+        schedulePlaces(after: Self.placeInterval)
     }
 
     /// Replays the scrollback to `client`, then streams live output to it. A client
