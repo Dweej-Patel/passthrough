@@ -30,6 +30,12 @@ final class SharedSessionTests: XCTestCase {
 
     final class Client: ShellAttachment, @unchecked Sendable {
         private let lock = NSLock()
+        private var awayNow = false
+        /// Says it isn't showing the session, as a phone back at its list does.
+        var isAway: Bool {
+            get { lock.lock(); defer { lock.unlock() }; return awayNow }
+            set { lock.lock(); awayNow = newValue; lock.unlock() }
+        }
         private var data = Data()
         private var endStatus: Int32?
         private var detachCount = 0
@@ -87,7 +93,8 @@ final class SharedSessionTests: XCTestCase {
     /// view is typed into, and the view isn't a terminal window showing it.
     func testAWatchingViewTakesItsSizeOnlyOnceTypedInto() throws {
         let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
-        let view = Client()
+        let phone = Client(), view = Client()
+        try manager.attach(id, client: phone, cols: 80, rows: 24)
         try manager.attach(id, client: view, cols: 120, rows: 40, shared: true, watching: true)
         wait("told the session's own size") { view.sizes == ["80x24"] }
         manager.resize(id, cols: 130, rows: 45, from: view)
@@ -96,6 +103,40 @@ final class SharedSessionTests: XCTestCase {
         XCTAssertEqual(view.sizes, ["80x24"], "the view's window changing size isn't the session's")
         manager.input(id, Data("echo hi\n".utf8), from: view)
         wait("its size once typed into") { view.sizes.last == "130x45" }
+    }
+
+    /// A phone that went back to its list stays attached to the session, but
+    /// the Shells window showing it draws it at its own size, keeps that size
+    /// when it moves on, and the phone takes its own back when it returns.
+    func testAPhoneThatLooksAwayLeavesTheSizeToTheMacsWindow() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 40, rows: 20)
+        let phone = Client(), view = Client()
+        try manager.attach(id, client: phone, cols: 40, rows: 20)
+        phone.isAway = true
+        manager.lookedAway(client: phone)
+        try manager.attach(id, client: view, cols: 120, rows: 40, shared: true, watching: true)
+        wait("the window's size, untyped") { view.sizes.last == "120x40" }
+        manager.resize(id, cols: 40, rows: 22, from: phone)
+        manager.detach(client: view)
+        Thread.sleep(forTimeInterval: 0.2)
+        let again = Client()
+        try manager.attach(id, client: again, cols: 130, rows: 45, shared: true, watching: true)
+        wait("the next look takes its size too") { again.sizes.last == "130x45" }
+        phone.isAway = false
+        manager.lookedAt(client: phone)
+        wait("the phone takes its own size back") { again.sizes.last == "40x22" }
+    }
+
+    /// With the phone still showing the session, its size stands until the window is typed into.
+    func testAWatchingViewLeavesAPhoneThatIsLookingItsSize() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 40, rows: 20)
+        let phone = Client(), view = Client()
+        try manager.attach(id, client: phone, cols: 40, rows: 20)
+        try manager.attach(id, client: view, cols: 120, rows: 40, shared: true, watching: true)
+        wait("told the phone's size") { view.sizes == ["40x20"] }
+        manager.detach(client: view)
+        manager.input(id, Data("stty size\n".utf8), from: phone)
+        wait("still the phone's") { phone.text.contains("20 40") }
     }
 
     func testASecondPhoneStillTakesOverTheFirstAndLeavesTheMacTerminal() throws {

@@ -20,6 +20,15 @@ rebuild** notes first. The Mac and phone apps update together.
   network share holds up nothing but its own place, and a shell left alone
   isn't read at all. With an older Mac, or a PC, the list is as before.
 
+### Fixed
+
+* **Mac Shells window: a shell the phone has left is drawn at the window's
+  size.** A phone stays attached to the last shell it opened, and the shell
+  kept the phone's size after the phone went back to its list: the Shells
+  window showed it at iPhone width until typed into, and went back to it on
+  switching shells. Now a phone that isn't showing a shell no longer sets
+  its size; opening the shell on the phone again takes the phone's size back.
+
 ## 1.3.0
 
 ### Added

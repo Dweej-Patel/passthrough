@@ -948,6 +948,10 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
     /// The phone says its terminal is on screen (`ShellEnvelope.viewing`).
     private let looking = Locked(false)
     var isLooking: Bool { looking.get() }
+    /// The phone said its terminal is off screen: it stays attached, but the
+    /// session's size stops following it. An older phone never says.
+    private let away = Locked(false)
+    var isAway: Bool { away.get() }
     /// Lines received but not yet handled: they wait while a request is
     /// handled off the queue (`busy`), so replies keep the requests' order.
     private var inbox: [Data] = []
@@ -1199,7 +1203,8 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         case ShellEnvelope.viewing:
             guard let on = message.on else { return fail(.badRequest) }
             looking.set(on)
-            if on { manager.lookedAt(client: self) }
+            away.set(!on)
+            if on { manager.lookedAt(client: self) } else { manager.lookedAway(client: self) }
         case ShellEnvelope.lock:
             guard let gate else { return fail(.badRequest) }
             if let refused = gate.control(phoneID, label, .lock) { return fail(refused) }
