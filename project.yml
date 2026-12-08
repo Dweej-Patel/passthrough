@@ -254,7 +254,9 @@ targets:
     info:
       path: iOS/Remote/App/Info.plist
       properties:
-        # The build number of an App Store upload: set CURRENT_PROJECT_VERSION when archiving.
+        # The App Store version (raise it for each new version submitted; the widgets match it)
+        # and the build number of an upload: set CURRENT_PROJECT_VERSION when archiving.
+        CFBundleShortVersionString: "1.1"
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         PassthroughID: $(PASSTHROUGH_ID).remote
         PassthroughURLScheme: passthrough-remote
@@ -311,6 +313,8 @@ targets:
     info:
       path: iOS/Remote/Widgets/Info.plist
       properties:
+        # The app's version: an extension's must match it.
+        CFBundleShortVersionString: "1.1"
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         PassthroughID: $(PASSTHROUGH_ID).remote
         PassthroughURLScheme: passthrough-remote
