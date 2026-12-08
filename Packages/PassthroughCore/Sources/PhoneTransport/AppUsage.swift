@@ -30,7 +30,16 @@ public enum NettopCommand {
     }
 
     /// Seconds between the starts of two runs.
-    public static let interval: TimeInterval = 2
+    public static let runEvery: TimeInterval = 2
+    /// Samples in a session's first run: its first sample is dropped and the
+    /// second is the baseline. A fresh nettop's first sample under load can
+    /// list a socket at 0 before reading its counters, and a 0 baseline would
+    /// credit that socket's whole history; the second sample of the same run
+    /// has read them. Later runs take one sample, where a 0 is harmless (see
+    /// `AppUsageTally`). Costs about a second of nettop, once a session.
+    public static let firstRunSamples = 2
+    /// A run that hasn't ended by now is stopped, and its sample isn't trusted to be complete.
+    public static let runLimit: TimeInterval = 10
 }
 
 /// One socket row: its owner, interface and running totals since it opened.
@@ -142,8 +151,10 @@ public struct AppUsageTally {
     private var baselined = false
     /// The session's very first sample is dropped and the next is the
     /// baseline: under load nettop can list a socket at 0 before reading its
-    /// counters, and a 0 baseline would credit its whole history. Later 0
-    /// readings are harmless: only growth past a socket's highest reading counts.
+    /// counters, and a 0 baseline would credit its whole history. The sampler
+    /// takes both from one run (`NettopCommand.firstRunSamples`), so the
+    /// baseline comes from a nettop that has read them. Later 0 readings are
+    /// harmless: only growth past a socket's highest reading counts.
     private var dropNextSample = true
     private var dropping = false
 

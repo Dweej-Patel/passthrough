@@ -514,6 +514,24 @@ final class OneShotTallyTests: XCTestCase {
         XCTAssertEqual(t.attributed, 600, "still known, so only its growth counts (forgotten, it would be 1,100)")
     }
 
+    /// The sampler's first run takes two samples, so the baseline comes from
+    /// a nettop that has read its counters; a later one-sample run listing a
+    /// socket at 0 (counters not read yet) then credits nothing when it reads
+    /// the real total again.
+    func testAZeroInALaterRunDoesNotCreditAPreSessionSocket() {
+        let java = { (bytes: Int64) in self.rec(1, "java", bytes) }
+        var t = AppUsageTally(tracked: ["utun6"], resolver: StubResolver())
+        // First run, two samples: the first dropped, the second the baseline.
+        t.beginSample(); t.add(java(0))
+        t.beginSample(); t.add(java(47_000_000))
+        t.endBatch(complete: true)
+        run(&t, java(0))            // a fresh nettop that hasn't read it yet
+        run(&t, java(47_000_000))
+        XCTAssertEqual(t.attributed, 0, "moved before the session")
+        run(&t, java(47_000_500))
+        XCTAssertEqual(t.attributed, 500)
+    }
+
     func testTheProductionCommandTakesOneSampleWithoutAnInterval() {
         XCTAssertEqual(NettopCommand.arguments(), ["-n", "-c", "-x", "-L", "1", "-J", "interface,bytes_in,bytes_out"])
         XCTAssertEqual(NettopCommand.arguments(samples: 3, interval: 1),
