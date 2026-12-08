@@ -9,12 +9,13 @@ rebuild** notes first. The Mac and phone apps update together.
 
 ### Fixed
 
-* **Mac: per-app usage no longer runs a core hot.** While connected, the
-  Top apps card kept one `nettop` running, and a running nettop burns over a
-  core whatever its sample interval (about 1.3 cores with ~1,000 sockets
-  open), so the fans spun for as long as the phone was connected. Now it
-  takes a one-sample snapshot every two seconds, about 40 ms of CPU each.
-  The card counts the same way.
+* **Mac: the top apps list no longer keeps a processor core busy.** While
+  connected, the list kept one `nettop` running, and a running nettop uses
+  more than a whole core whatever its sample interval (about 1.3 cores,
+  measured on macOS 27.2 with ~1,000 sockets open), so the Mac ran hot and
+  its fans spun for as long as the phone was connected. Now it runs `nettop`
+  for a single sample every two seconds, about 40–50 ms of processor time
+  each. The list updates as often as before and counts the same way.
 
 ## 1.4.0
 

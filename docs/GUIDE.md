@@ -113,7 +113,7 @@ All the apps show a live map of the route traffic takes: Mac ⟶ USB or wireless
 
 ## Top apps
 
-While passthrough is connected, the Mac's menu panel (*This Mac* ▸ *Details*) lists the five apps that have moved the most data through the phone this session, with an "Other" line so the list adds up to the session total. It reads macOS's own `nettop` every two seconds (about 2% of one core) and counts only connections on the tunnel's interface (the VPN's while the VPN layer is on). Connections that open and close between samples can't be tied to the tunnel, so their bytes, and VPN overhead, land in "Other". Nothing is stored after the session ends (`PhoneTransport/AppUsage.swift`, `macOS/App/Session/NettopSampler.swift`).
+While passthrough is connected, the Mac's menu panel (*This Mac* ▸ *Details*) lists the five apps that have moved the most data through the phone this session, with an "Other" line so the list adds up to the session total. It runs macOS's own `nettop` for one sample every two seconds (about 2% of one core; left running between samples, nettop uses more than a whole core) and counts only connections on the tunnel's interface (the VPN's while the VPN layer is on). Connections that open and close between samples can't be tied to the tunnel, so their bytes, and VPN overhead, land in "Other". Nothing is stored after the session ends (`PhoneTransport/AppUsage.swift`, `macOS/App/Session/NettopSampler.swift`).
 
 ## Wireless link
 

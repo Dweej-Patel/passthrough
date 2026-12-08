@@ -24,8 +24,9 @@ public enum NettopCommand {
     /// a one-sample run takes about 40 ms.
     /// `-n` keeps addresses numeric: nettop otherwise swaps in host names as it
     /// resolves them, changing a socket's label between samples.
+    /// `-s` only for a run of several samples (the smoke tests'): one sample doesn't wait.
     public static func arguments(samples: Int = 1, interval: Int = 1) -> [String] {
-        ["-n", "-c", "-x", "-s", String(interval), "-L", String(samples), "-J", "interface,bytes_in,bytes_out"]
+        ["-n", "-c", "-x"] + (samples > 1 ? ["-s", String(interval)] : []) + ["-L", String(samples), "-J", "interface,bytes_in,bytes_out"]
     }
 
     /// Seconds between the starts of two runs.

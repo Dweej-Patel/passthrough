@@ -490,9 +490,34 @@ final class OneShotTallyTests: XCTestCase {
         var t = AppUsageTally(tracked: ["utun6"], resolver: StubResolver())
         run(&t, rec(1, "curl", 0))       // dropped
         run(&t, rec(1, "curl", 1_000))   // baseline
+        XCTAssertEqual(t.attributed, 0)
         run(&t, rec(1, "curl", 1_300))
+        XCTAssertEqual(t.attributed, 300, "credited as the run ends, not when the next begins")
         run(&t, rec(1, "curl", 1_450))
         XCTAssertEqual(t.attributed, 450)
+    }
+
+    /// A run cut short (no end of file, or no sample printed) may not have
+    /// reached a socket, so leaving it out doesn't count towards forgetting it.
+    func testSocketMissingFromRunsCutShortIsKept() {
+        let idle = rec(9, "idle", 1, label: "udp4 other", interface: "en0")
+        var t = AppUsageTally(tracked: ["utun6"], resolver: StubResolver())
+        run(&t, idle)
+        run(&t, idle)
+        run(&t, rec(1, "curl", 500))
+        for _ in 0...AppUsageTally.forgetAfterMissedSamples {
+            t.beginSample()
+            t.add(idle)
+            t.endBatch(complete: false)
+        }
+        run(&t, rec(1, "curl", 600))
+        XCTAssertEqual(t.attributed, 600, "still known, so only its growth counts (forgotten, it would be 1,100)")
+    }
+
+    func testTheProductionCommandTakesOneSampleWithoutAnInterval() {
+        XCTAssertEqual(NettopCommand.arguments(), ["-n", "-c", "-x", "-L", "1", "-J", "interface,bytes_in,bytes_out"])
+        XCTAssertEqual(NettopCommand.arguments(samples: 3, interval: 1),
+                       ["-n", "-c", "-x", "-s", "1", "-L", "3", "-J", "interface,bytes_in,bytes_out"])
     }
 
     /// Complete runs count a missing socket as missed, so closed sockets
