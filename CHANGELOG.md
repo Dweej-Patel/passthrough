@@ -5,7 +5,7 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
-## Unreleased
+## 1.4.0
 
 ### Added
 
@@ -21,7 +21,7 @@ rebuild** notes first. The Mac and phone apps update together.
   isn't read at all. With an older Mac, or a PC, the list is as before.
 * **Passthrough Remote 1.1** (App Store, in review) has the shell list by
   project, with shell names shown everywhere from 1.3.0. The list by project
-  needs this Mac release; its notes say 1.4.0.
+  needs Passthrough 1.4.0 or later on the Mac.
 
 ### Fixed
 
