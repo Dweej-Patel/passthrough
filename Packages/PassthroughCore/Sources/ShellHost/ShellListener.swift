@@ -987,7 +987,7 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
             if let macInfo { send(macInfo) }
             if var host {
                 // A computer without the shell scope isn't told the shells.
-                if !shellScope { host.shells = nil }
+                if !shellScope { host.shells = nil; host.rename = nil }
                 var message = ShellEnvelope(t: ShellEnvelope.host)
                 message.host = host
                 send(message)
@@ -1065,7 +1065,7 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
         case ShellEnvelope.ping, ShellEnvelope.pong:
             return nil
         case ShellEnvelope.list, ShellEnvelope.open, ShellEnvelope.attach, ShellEnvelope.input, ShellEnvelope.resize,
-             ShellEnvelope.close, ShellEnvelope.viewing, ShellEnvelope.upload, ShellEnvelope.uploadData:
+             ShellEnvelope.close, ShellEnvelope.rename, ShellEnvelope.viewing, ShellEnvelope.upload, ShellEnvelope.uploadData:
             return scopes.contains(Computers.scopeShell) ? nil : .notAllowed
         case ShellEnvelope.screenVideo, ShellEnvelope.clipSync:
             return scopes.contains(Computers.scopeScreen) ? nil : .screenNotAllowed
@@ -1232,6 +1232,11 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
             guard manager.sessions.contains(where: { $0.id == id && $0.running }) else { return fail(.noSuchSession, session: id) }
             manager.close(id)
             gate?.event("\(label) closed a session")
+        case ShellEnvelope.rename:
+            guard let id = message.session, let name = message.name else { return fail(.badRequest) }
+            // One that has ended (as the phone was asking) is left alone, without an error:
+            // there is nothing for the phone to do about it.
+            manager.rename(id, to: name)
         case ShellEnvelope.history:
             sendHistory()
         case ShellEnvelope.transcript:

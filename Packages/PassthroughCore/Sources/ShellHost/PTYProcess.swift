@@ -167,6 +167,18 @@ public final class PTYProcess: @unchecked Sendable {
         _ = ioctl(master, TIOCSWINSZ, &size)   // the kernel signals the foreground group with SIGWINCH
     }
 
+    /// Whether the terminal hides what is typed now: it reads whole lines and
+    /// echoes nothing, as `sudo`, `ssh` and `read -s` set it for a password.
+    /// A line editor (zsh, bash) also turns echo off, but reads key by key
+    /// and prints the line itself, so it doesn't count.
+    public var hidesTyping: Bool {
+        state.lock.lock(); defer { state.lock.unlock() }
+        guard !state.closed else { return false }
+        var settings = termios()
+        guard tcgetattr(master, &settings) == 0 else { return false }
+        return settings.c_lflag & tcflag_t(ECHO) == 0 && settings.c_lflag & tcflag_t(ICANON) != 0
+    }
+
     /// The process group the terminal's foreground job is (the shell's own,
     /// `pid`, at its prompt); nil once the terminal is closed or can't tell.
     public var foregroundGroup: pid_t? {

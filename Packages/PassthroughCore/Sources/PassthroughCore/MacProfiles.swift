@@ -34,8 +34,9 @@ public struct MacTabMemory: Codable, Equatable, Sendable {
 }
 
 /// Names this phone gave sessions, per Mac, shown in place of the title the
-/// Mac sends. Kept on this phone only: the Mac and other phones go on
-/// showing its own title.
+/// Mac sends. The phone also asks the Mac to take the name (`rename`); one
+/// the Mac shows as the session's title is dropped here, so these are only
+/// the names a Mac hasn't taken (an older Mac, or a session that has ended).
 public struct ShellSessionNames: Codable, Equatable, Sendable {
     /// Longest name kept, in characters.
     public static let maxLength = 60

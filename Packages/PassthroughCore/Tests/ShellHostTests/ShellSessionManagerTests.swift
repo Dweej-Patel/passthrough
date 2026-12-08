@@ -304,6 +304,26 @@ final class ShellSessionManagerTests: XCTestCase {
         wait("second command run") { String(decoding: (try? store.output(of: id)) ?? Data(), as: UTF8.self).contains("other\r\n") }
         XCTAssertEqual(info(id)?.title, "echo hello")
         XCTAssertEqual(store.entries().first { $0.id == id }?.title, "echo hello")
+        // The title stays the first line; the last line follows what is typed.
+        wait("last line follows") { info(id)?.lastLine == "echo other" }
+    }
+
+    /// A name given to a session replaces its title for everyone, in the list
+    /// and its history entry, and clearing it brings the title back.
+    func testARenamedSessionShowsItsNameUntilCleared() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
+        manager.input(id, Data("echo hello\r".utf8))
+        wait("title set") { info(id)?.title == "echo hello" }
+        manager.rename(id, to: "  deploy\nscript  ")
+        wait("renamed") { info(id)?.title == "deploy script" }
+        XCTAssertEqual(store.entries().first { $0.id == id }?.title, "deploy script")
+        // What is typed next doesn't take the name away.
+        manager.input(id, Data("echo other\r".utf8))
+        wait("last line follows") { info(id)?.lastLine == "echo other" }
+        XCTAssertEqual(info(id)?.title, "deploy script")
+        manager.rename(id, to: "")
+        wait("back to its title") { info(id)?.title == "echo hello" }
+        XCTAssertEqual(store.entries().first { $0.id == id }?.title, "echo hello")
     }
 
     /// A line typed at a no-echo prompt (a password) never becomes the title;
@@ -320,9 +340,50 @@ final class ShellSessionManagerTests: XCTestCase {
         wait("read finished") { String(decoding: (try? store.output(of: id)) ?? Data(), as: UTF8.self).contains("read-done") }
         Thread.sleep(forTimeInterval: 0.2)
         XCTAssertEqual(info(id)?.title, "~")
+        XCTAssertNil(info(id)?.lastLine)
         manager.input(id, Data("echo visible\r".utf8))
         wait("echoed command is the title") { info(id)?.title == "echo visible" }
         XCTAssertFalse(store.entries().contains { $0.title.contains("hunter2") })
+    }
+
+    /// A password that the output after it happens to hold (a host name in a
+    /// login banner, a user name in the next prompt) is still not a line the
+    /// shell echoed: it was typed while the terminal hid typing.
+    func testAPasswordTheNextOutputHoldsIsNeverTheTitleOrLastLine() throws {
+        manager = ShellSessionManager(
+            transcripts: store,
+            command: { ("/bin/sh", ["-c", "stty -echo; read line; stty echo; echo welcome to hunter2-secret; exec /bin/sh"]) },
+            environment: { ["PATH": "/usr/bin:/bin", "TERM": "xterm-256color", "PS1": "$ "] },
+            directory: URL(fileURLWithPath: "/tmp"))
+        let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
+        Thread.sleep(forTimeInterval: 0.3)   // stty has run
+        manager.input(id, Data("hunter2-secret\r".utf8))
+        wait("read finished") { String(decoding: (try? store.output(of: id)) ?? Data(), as: UTF8.self).contains("welcome to") }
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertEqual(info(id)?.title, "~")
+        XCTAssertNil(info(id)?.lastLine)
+        manager.input(id, Data("echo visible\r".utf8))
+        wait("echoed command is the title") { info(id)?.title == "echo visible" }
+        XCTAssertEqual(info(id)?.lastLine, "echo visible")
+    }
+
+    /// Saving the rename prompt as it came (it is filled in with the title)
+    /// names nothing: the title still follows the first command.
+    func testRenamingToTheTitleGivesNoName() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
+        manager.rename(id, to: "~")
+        manager.input(id, Data("echo hello\r".utf8))
+        wait("title set") { info(id)?.title == "echo hello" }
+        manager.rename(id, to: "deploy")
+        wait("renamed") { info(id)?.title == "deploy" }
+        manager.rename(id, to: "echo hello")
+        manager.input(id, Data("echo other\r".utf8))
+        wait("last line follows") { info(id)?.lastLine == "echo other" }
+        XCTAssertEqual(info(id)?.title, "echo hello")
+        manager.rename(id, to: "x")
+        wait("renamed again") { info(id)?.title == "x" }
+        manager.rename(id, to: "")
+        wait("back to its title") { info(id)?.title == "echo hello" }
     }
 
     /// Arrow keys (CSI and SS3) and a line cleared with ctrl-U or ctrl-C

@@ -113,7 +113,7 @@ extension View {
         }
     }
 
-    /// Asks for a new name for `session` while it's set; the name is this phone's own (`ShellModel.rename`).
+    /// Asks for a new name for `session` while it's set; the Mac takes it too (`ShellModel.rename`).
     func shellRenamePrompt(_ session: Binding<ShellSessionInfo?>, shell: ShellModel) -> some View {
         modifier(ShellRenamePrompt(shell: shell, session: session))
     }
@@ -133,14 +133,37 @@ private struct ShellRenamePrompt: ViewModifier {
                 if let session { name = shell.title(of: session) }
                 editing = session
             }
+            // The name comes selected, so typing replaces it. An alert's field
+            // takes no selection from SwiftUI: select when it starts editing.
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                guard editing != nil, let field = note.object as? UITextField else { return }
+                DispatchQueue.main.async { field.selectAll(nil) }
+            }
             .alert("Rename shell", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil; session = nil } }),
                    presenting: editing) { session in
                 TextField(session.title, text: $name)
                     .autocorrectionDisabled()
                 Button("Cancel", role: .cancel) {}
                 Button("Save") { shell.rename(session.id, to: name, title: session.title) }
+                if let last = Self.lastLine(of: session, shown: shell.title(of: session)) {
+                    Button("Use \u{201C}\(Self.shortened(last))\u{201D}") { shell.rename(session.id, to: last, title: session.title) }
+                }
             } message: { session in
-                Text("Only this \(ThisDevice.name) shows this name. Clear it to go back to \u{201C}\(session.title)\u{201D}.")
+                // Only a host that takes names shows it too (an older Mac, a PC and an ended session don't).
+                Text(shell.hostKeepsName(of: session.id)
+                     ? "Shows here and on \(shell.selectedMacName). Clear it to go back to the name it had."
+                     : "Only this \(ThisDevice.name) shows this name. Clear it to go back to \u{201C}\(session.title)\u{201D}.")
             }
+    }
+
+    /// The last line typed into the session, when the Mac says and it would be a new name.
+    static func lastLine(of session: ShellSessionInfo, shown: String) -> String? {
+        guard let last = session.lastLine, !last.isEmpty, last != shown, last != session.title else { return nil }
+        return last
+    }
+
+    /// Short enough for a button: the name itself is saved whole.
+    static func shortened(_ line: String) -> String {
+        line.count > 28 ? line.prefix(27) + "\u{2026}" : line
     }
 }

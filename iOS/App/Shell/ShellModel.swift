@@ -817,8 +817,34 @@ final class ShellModel: ObservableObject {
     /// `title` is the Mac's own title for it.
     func rename(_ id: String, to name: String, title: String) {
         guard let mac = clientMacID ?? selectedMacID else { return }
-        sessionNames.rename(id, on: mac, to: name, title: title)
+        if hostKeepsName(of: id), let client {
+            // The host keeps the name, for itself and every other device, so
+            // none is kept here: one kept here would hide a later name from there.
+            sessionNames.rename(id, on: mac, to: "", title: title)
+            client.rename(id, to: name)
+        } else {
+            sessionNames.rename(id, on: mac, to: name, title: title)
+        }
         saveSessionNames()
+    }
+
+    /// Whether a name given to this session now goes to the host, to show
+    /// there and on every other device: the host says it takes names
+    /// (`HostInfo.rename`; an older Mac and a PC don't), it is connected and
+    /// the session is running. Otherwise the name stays on this device.
+    func hostKeepsName(of id: String) -> Bool {
+        guard client != nil, reach == .ready, let mac = clientMacID, factsByMac[mac]?.rename == true else { return false }
+        return sessions.contains { $0.id == id && $0.running }
+    }
+
+    /// Forgets names kept here that the Mac now shows itself.
+    private func dropNamesTheMacShows(_ list: [ShellSessionInfo]) {
+        guard let mac = clientMacID ?? selectedMacID else { return }
+        var names = sessionNames
+        for session in list where names.name(session.id, on: mac) == session.title {
+            names.rename(session.id, on: mac, to: "", title: session.title)
+        }
+        if names != sessionNames { sessionNames = names; saveSessionNames() }
     }
 
     private func saveSessionNames() {
@@ -970,6 +996,7 @@ final class ShellModel: ObservableObject {
             timelineUnsupported = false
         case let .sessions(list):
             sessions = list
+            dropNamesTheMacShows(list)
             let ids = Set(list.map(\.id))
             if let mac = clientMacID ?? selectedMacID {
                 var hidden = hiddenSessions

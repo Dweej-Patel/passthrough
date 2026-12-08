@@ -164,6 +164,8 @@ public struct ShellEnvelope: Codable, Equatable, Sendable {
     public static let resize = "resize"
     public static let output = "output"
     public static let close = "close"
+    /// Names a running session for everyone (`session`, `name`; an empty name goes back to its title).
+    public static let rename = "rename"
     public static let ended = "ended"
     public static let detached = "detached"
     public static let history = "history"
@@ -328,15 +330,19 @@ public struct ShellSessionInfo: Codable, Equatable, Sendable {
     public var status: ShellStatus?
     /// The host's shell it runs (`HostShell.id`), when the host offers more than one.
     public var shell: String?
+    /// The latest line typed into it that its shell echoed back (so never a
+    /// password), for naming it after what it is doing now; `title` is the
+    /// first such line. Absent until one is typed, and from older hosts.
+    public var lastLine: String?
 
     public static let originMac = "mac"
 
     public init(id: String, title: String, startedAt: Double, lastOutputAt: Double, running: Bool, exitStatus: Int32? = nil,
                 waiting: String? = nil, origin: String? = nil, theme: ShellTheme? = nil, status: ShellStatus? = nil,
-                shell: String? = nil) {
+                shell: String? = nil, lastLine: String? = nil) {
         self.id = id; self.title = title; self.startedAt = startedAt; self.lastOutputAt = lastOutputAt
         self.running = running; self.exitStatus = exitStatus; self.waiting = waiting; self.origin = origin; self.theme = theme
-        self.status = status; self.shell = shell
+        self.status = status; self.shell = shell; self.lastLine = lastLine
     }
 
     /// Started in a terminal window on the Mac.

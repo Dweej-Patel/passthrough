@@ -881,8 +881,9 @@ final class RemoteShellController: ObservableObject {
     /// its title (that only renames an entry) or is pruned (its entry stays).
     private func refreshSessions() {
         let updated = manager?.sessions ?? []
-        let opensAndEnds = { (list: [ShellSessionInfo]) in Set(list.map { "\($0.id) \($0.running)" }) }
-        let historyChanged = !opensAndEnds(updated).isSubset(of: opensAndEnds(sessions))
+        // What a history row shows of a session: that it is there, whether it runs, and its title (a rename, or its first command).
+        let rows = { (list: [ShellSessionInfo]) in Set(list.map { "\($0.id) \($0.running) \($0.title)" }) }
+        let historyChanged = !rows(updated).isSubset(of: rows(sessions))
         let wasRunning = Set(sessions.filter(\.running).map(\.id))
         let ended = updated.contains { !$0.running && wasRunning.contains($0.id) }
         sessions = updated
@@ -1459,7 +1460,8 @@ final class RemoteShellController: ObservableObject {
                         screens: [HostInfo.screenVideo, HostInfo.screenRFB],
                         access: HostAccess(shell: shellAllowed, screen: store.screenAllowed(forPhone: phoneID),
                                            share: computer ? nil : store.shareAllowed(forPhone: phoneID)),
-                        idKey: computer ? nil : idKey)
+                        idKey: computer ? nil : idKey,
+                        rename: shellAllowed ? true : nil)
     }
 
     /// For both listeners: the Mac's own H.264 stream when it may capture and post input, else nil (the phone then uses Screen Sharing).

@@ -50,14 +50,17 @@ public struct HostInfo: Codable, Equatable, Sendable {
     public var sleepAfter: Int?
     /// A PC's own monitor (its pixels and its scale), read while the account's session is on the console. A Mac sends none.
     public var display: HostDisplay?
+    /// The host takes `rename`: a name given to a session is kept there, for everyone. Absent from a host that doesn't.
+    public var rename: Bool?
 
     public init(kind: String? = nil, os: String? = nil, signedIn: Bool? = nil, app: Bool? = nil, console: String? = nil,
                 idleSeconds: Int? = nil, shells: [HostShell]? = nil, screens: [String]? = nil, rdp: String? = nil,
                 access: HostAccess? = nil, lock: Bool? = nil, idKey: String? = nil, user: String? = nil, sleepAfter: Int? = nil,
-                display: HostDisplay? = nil) {
+                display: HostDisplay? = nil, rename: Bool? = nil) {
         self.kind = kind; self.os = os; self.signedIn = signedIn; self.app = app; self.console = console
         self.idleSeconds = idleSeconds; self.shells = shells; self.screens = screens; self.rdp = rdp; self.access = access
         self.lock = lock; self.idKey = idKey; self.user = user; self.sleepAfter = sleepAfter; self.display = display
+        self.rename = rename
     }
 
     public static let kindMac = "mac", kindWindows = "windows"
