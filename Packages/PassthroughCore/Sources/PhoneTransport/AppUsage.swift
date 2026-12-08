@@ -18,12 +18,18 @@ import Foundation
 public enum NettopCommand {
     public static let path = "/usr/bin/nettop"
 
-    /// Bounded batches: an unbounded `-L 0` run ignores `-s` and spins a core.
+    /// One sample per run, a run every `interval`. A nettop left running burns
+    /// over a core for as long as it lives, whatever `-s` says (measured with
+    /// ~1,000 sockets open: 1.5 s of CPU per second, at `-s 2` as at `-s 5`);
+    /// a one-sample run takes about 40 ms.
     /// `-n` keeps addresses numeric: nettop otherwise swaps in host names as it
     /// resolves them, changing a socket's label between samples.
-    public static func arguments(samples: Int = 30, interval: Int = 2) -> [String] {
+    public static func arguments(samples: Int = 1, interval: Int = 1) -> [String] {
         ["-n", "-c", "-x", "-s", String(interval), "-L", String(samples), "-J", "interface,bytes_in,bytes_out"]
     }
+
+    /// Seconds between the starts of two runs.
+    public static let interval: TimeInterval = 2
 }
 
 /// One socket row: its owner, interface and running totals since it opened.
@@ -133,9 +139,10 @@ public struct AppUsageTally {
     /// The session's first sample is a baseline: sockets already open on the
     /// tracked interface (a VPN that was up before the session) aren't usage.
     private var baselined = false
-    /// Each batch's first sample is dropped: under load nettop's first sample
-    /// lists some sockets with counters not read yet (0), and the jump to
-    /// their real totals in the next sample would be credited as usage.
+    /// The session's very first sample is dropped and the next is the
+    /// baseline: under load nettop can list a socket at 0 before reading its
+    /// counters, and a 0 baseline would credit its whole history. Later 0
+    /// readings are harmless: only growth past a socket's highest reading counts.
     private var dropNextSample = true
     private var dropping = false
 
@@ -170,12 +177,12 @@ public struct AppUsageTally {
         close(complete: true)
     }
 
-    /// The batch ended: credit its last sample, which may have been cut short,
-    /// so the sockets it didn't reach don't count as missing.
-    public mutating func endBatch() {
-        dropNextSample = true
+    /// The nettop run ended: credit its last sample. `complete` when nettop
+    /// finished printing it, so a socket it left out counts as missing; a run
+    /// cut short may simply not have reached that socket.
+    public mutating func endBatch(complete: Bool = false) {
         dropping = false
-        close(complete: false)
+        close(complete: complete)
     }
 
     public mutating func add(_ record: NettopRecord) {
@@ -272,20 +279,19 @@ public enum AppBundle {
     }
 }
 
-/// Whether to relaunch `nettop` after a batch ends: batches that end within
-/// `minimumRun` several times in a row mean it is failing, not finishing.
+/// Whether to run `nettop` again after a run ends: several runs in a row that
+/// print no sample mean it is failing. Every run exits within moments, so how
+/// long it ran says nothing.
 public struct BatchRestartPolicy {
-    public let minimumRun: TimeInterval
-    public let maxQuickExits: Int
-    private var quickExits = 0
+    public let maxFailures: Int
+    private var failures = 0
 
-    public init(minimumRun: TimeInterval = 5, maxQuickExits: Int = 3) {
-        self.minimumRun = minimumRun
-        self.maxQuickExits = maxQuickExits
+    public init(maxFailures: Int = 3) {
+        self.maxFailures = maxFailures
     }
 
-    public mutating func shouldRelaunch(afterRunOf duration: TimeInterval) -> Bool {
-        quickExits = duration < minimumRun ? quickExits + 1 : 0
-        return quickExits < maxQuickExits
+    public mutating func shouldRelaunch(afterSample printed: Bool) -> Bool {
+        failures = printed ? 0 : failures + 1
+        return failures < maxFailures
     }
 }

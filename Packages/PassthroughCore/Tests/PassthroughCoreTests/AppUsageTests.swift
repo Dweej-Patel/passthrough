@@ -122,8 +122,8 @@ final class AppUsageTallyTests: XCTestCase {
     }
     private func tally(_ resolver: StubResolver = StubResolver()) -> AppUsageTally { AppUsageTally(tracked: ["utun6"], resolver: resolver) }
 
-    /// A batch's first sample, which the tally drops: under load nettop's
-    /// first sample can list sockets with counters not read yet (0).
+    /// A nettop run's first sample. The session's very first one is dropped:
+    /// under load nettop can list sockets with counters not read yet (0).
     private func startBatch(_ t: inout AppUsageTally, _ records: NettopRecord...) {
         t.beginSample()
         records.forEach { t.add($0) }
@@ -149,7 +149,7 @@ final class AppUsageTallyTests: XCTestCase {
 
     /// Measured under CPU load: a run's first sample lists some sockets at 0,
     /// the next at their real totals. Crediting that jump invented gigabytes.
-    func testFirstSampleOfEveryBatchIsDropped() {
+    func testZeroFirstSampleOfARunCreditsNothing() {
         var t = tally()
         startBatch(&t, rec(1, "java", 0))
         sample(&t, rec(1, "java", 47_000_000))
@@ -452,21 +452,60 @@ final class AppBundleTests: XCTestCase {
 }
 
 final class BatchRestartPolicyTests: XCTestCase {
-    func testFullBatchesAlwaysRelaunch() {
+    /// One-sample runs exit within moments by design. The old policy took a
+    /// quick exit for a failure and would stop after three snapshots.
+    func testRunsThatPrintASampleAlwaysRelaunch() {
         var p = BatchRestartPolicy()
-        for _ in 0..<10 { XCTAssertTrue(p.shouldRelaunch(afterRunOf: 60)) }
+        for _ in 0..<10 { XCTAssertTrue(p.shouldRelaunch(afterSample: true)) }
     }
-    func testThreeQuickExitsInARowGiveUp() {
+    func testThreeEmptyRunsInARowGiveUp() {
         var p = BatchRestartPolicy()
-        XCTAssertTrue(p.shouldRelaunch(afterRunOf: 0.1))
-        XCTAssertTrue(p.shouldRelaunch(afterRunOf: 0.1))
-        XCTAssertFalse(p.shouldRelaunch(afterRunOf: 0.1))
+        XCTAssertTrue(p.shouldRelaunch(afterSample: false))
+        XCTAssertTrue(p.shouldRelaunch(afterSample: false))
+        XCTAssertFalse(p.shouldRelaunch(afterSample: false))
     }
-    func testAFullBatchResetsTheCount() {
+    func testASampleResetsTheCount() {
         var p = BatchRestartPolicy()
-        _ = p.shouldRelaunch(afterRunOf: 0.1); _ = p.shouldRelaunch(afterRunOf: 0.1)
-        XCTAssertTrue(p.shouldRelaunch(afterRunOf: 60))
-        XCTAssertTrue(p.shouldRelaunch(afterRunOf: 0.1))
+        _ = p.shouldRelaunch(afterSample: false); _ = p.shouldRelaunch(afterSample: false)
+        XCTAssertTrue(p.shouldRelaunch(afterSample: true))
+        XCTAssertTrue(p.shouldRelaunch(afterSample: false))
+    }
+}
+
+/// The sampler's real shape: one sample per nettop run.
+final class OneShotTallyTests: XCTestCase {
+    private func rec(_ pid: Int32, _ name: String, _ bytesIn: Int64, label: String = "tcp4 192.0.2.10:5000<->198.51.100.1:443",
+                     interface: String = "utun6") -> NettopRecord {
+        NettopRecord(pid: pid, processName: name, label: label, interface: interface, bytesIn: bytesIn, bytesOut: 0)
+    }
+    private func run(_ t: inout AppUsageTally, _ records: NettopRecord...) {
+        t.beginSample()
+        records.forEach { t.add($0) }
+        t.endBatch(complete: true)
+    }
+
+    /// Dropping every run's first sample, as for long runs, would drop every
+    /// sample and the panel would never show an app.
+    func testOnlyTheSessionsFirstRunIsDropped() {
+        var t = AppUsageTally(tracked: ["utun6"], resolver: StubResolver())
+        run(&t, rec(1, "curl", 0))       // dropped
+        run(&t, rec(1, "curl", 1_000))   // baseline
+        run(&t, rec(1, "curl", 1_300))
+        run(&t, rec(1, "curl", 1_450))
+        XCTAssertEqual(t.attributed, 450)
+    }
+
+    /// Complete runs count a missing socket as missed, so closed sockets
+    /// don't pile up over a long session.
+    func testSocketMissingFromCompleteRunsIsForgotten() {
+        let idle = rec(9, "idle", 1, label: "udp4 other", interface: "en0")
+        var t = AppUsageTally(tracked: ["utun6"], resolver: StubResolver())
+        run(&t, idle)
+        run(&t, idle)
+        run(&t, rec(1, "curl", 500))
+        for _ in 0...AppUsageTally.forgetAfterMissedSamples { run(&t, idle) }
+        run(&t, rec(1, "curl", 100))
+        XCTAssertEqual(t.attributed, 600)
     }
 }
 

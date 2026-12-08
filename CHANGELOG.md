@@ -5,6 +5,17 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
+## Unreleased
+
+### Fixed
+
+* **Mac: per-app usage no longer runs a core hot.** While connected, the
+  Top apps card kept one `nettop` running, and a running nettop burns over a
+  core whatever its sample interval (about 1.3 cores with ~1,000 sockets
+  open), so the fans spun for as long as the phone was connected. Now it
+  takes a one-sample snapshot every two seconds, about 40 ms of CPU each.
+  The card counts the same way.
+
 ## 1.4.0
 
 ### Added
