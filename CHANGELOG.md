@@ -158,6 +158,27 @@ these steps as written and check each one before building.
 
 ### Added
 
+* **Mac: a Shells window.** Every shell running on the Mac in one window,
+  opened from the menu-bar panel's shells line or a shell's *Open*: the list
+  down the side and the selected shell live beside it, typed into right there
+  with no Terminal window, next to whoever else has it open.
+  - Shells sit under the project they are in, a checkout and its worktrees
+    together, with the branch beside each and a picture for what it runs;
+    ones idle for over a day are listed apart. Search finds a shell by name,
+    project or branch.
+  - Point at a shell for a button that ends it, select several (⌘A for all)
+    and end them together, or use *Clean Up* to end the ones untouched for a
+    day, 3 days or a week, or all of them. The question is answered with
+    Return (Esc cancels, Tab moves between the two buttons).
+  - A shell is drawn at the size it has (a wider terminal window's, a
+    phone's), in smaller text when it has to be, so its lines wrap where the
+    program put them; typed into here, it takes this window's size. Looking
+    at a shell changes nothing in it, so one left alone stays in the idle
+    list.
+  - While the window is open Passthrough is in the Dock and the app switcher,
+    its Dock icon counts the shells that need you, and a *Shell* menu has
+    ⌘1–9 to jump to a shell, ⇧⌘[ and ⇧⌘] for the previous and next, Rename,
+    Copy Folder Path, Show Folder in Finder and ⌘⌫ to end.
 * **A shell's name shows everywhere.** Renaming a shell on an iPhone or
   iPad now names it on the Mac too: the Mac's list, its other phones and
   computers and the shell's entry in Shell History all show the name, and

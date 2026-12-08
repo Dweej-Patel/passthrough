@@ -165,14 +165,14 @@ struct PCScreenWindow: View {
         }
         .onAppear {
             shown = true
-            PCScreenWindows.opened()
+            DockPresence.opened()
             start()
             NSApp.activate()
         }
         .onDisappear {
             shown = false
             model.close()
-            PCScreenWindows.closed()
+            DockPresence.closed()
         }
         .onChange(of: shell.reachableComputers) { _, computers in
             // The access was taken away while the window was open.
@@ -1132,23 +1132,6 @@ extension FocusedValues {
     var pcScreen: PCScreenModel? {
         get { self[PCScreenFocusKey.self] }
         set { self[PCScreenFocusKey.self] = newValue }
-    }
-}
-
-/// The app has no Dock icon or menu bar of its own. While a PC's screen window is open it takes both, so the
-/// Windows menu and the standard window commands are there; when the last one closes it goes back.
-@MainActor
-enum PCScreenWindows {
-    private static var count = 0
-
-    static func opened() {
-        count += 1
-        if count == 1 { NSApp.setActivationPolicy(.regular) }
-    }
-
-    static func closed() {
-        count = max(0, count - 1)
-        if count == 0 { NSApp.setActivationPolicy(.accessory) }
     }
 }
 

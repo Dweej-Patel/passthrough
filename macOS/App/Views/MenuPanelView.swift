@@ -623,49 +623,79 @@ struct ScreenViewerRows: View {
     }
 }
 
-/// "This Mac" and "Remote". Drawn here rather than a native segmented control,
-/// which greys out in a window that isn't key, as the switches are.
+/// "This Mac" and "Remote": two tabs, each with its icon, the chosen one lit
+/// in mint and the light sliding to the other when you switch. No grey track
+/// around them, so they read as tabs rather than a switch to flip. ⌘1 and ⌘2
+/// switch too. Drawn here rather than a native segmented control, which greys
+/// out in a window that isn't key.
 struct PanelTabPicker: View {
     @Binding var tab: PanelTab
-    /// Phones and computers on this Mac now; shown on Remote when there are any.
+    /// Phones and computers on this Mac now; a count on Remote when there are any.
     let remoteCount: Int
     /// Remote shell is on but not running: an amber dot on Remote, whichever tab is showing.
     var remoteAttention = false
+    @Namespace private var light
 
     var body: some View {
-        HStack(spacing: 2) {
-            segment(.thisMac, title: "This Mac", spoken: "This Mac")
-            segment(.remote, title: remoteCount > 0 ? "Remote · \(remoteCount)" : "Remote",
-                    spoken: (remoteCount > 0 ? "Remote, \(remoteCount) on this Mac now" : "Remote")
-                        + (remoteAttention ? ", remote shell isn't running" : ""),
-                    dot: remoteAttention)
+        HStack(spacing: 4) {
+            PanelTabButton(value: .thisMac, tab: $tab, light: light, title: "This Mac", symbol: "laptopcomputer",
+                           spoken: "This Mac", shortcut: "1")
+            PanelTabButton(value: .remote, tab: $tab, light: light, title: "Remote", symbol: "point.3.connected.trianglepath.dotted",
+                           spoken: (remoteCount > 0 ? "Remote, \(remoteCount) on this Mac now" : "Remote")
+                               + (remoteAttention ? ", remote shell isn't running" : ""),
+                           shortcut: "2", count: remoteCount, dot: remoteAttention)
         }
-        .padding(2)
-        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .animation(.spring(response: 0.3, dampingFraction: 0.86), value: tab)
         .accessibilityElement(children: .contain)
     }
+}
 
-    private func segment(_ value: PanelTab, title: String, spoken: String, dot: Bool = false) -> some View {
+private struct PanelTabButton: View {
+    let value: PanelTab
+    @Binding var tab: PanelTab
+    let light: Namespace.ID
+    let title: String
+    let symbol: String
+    let spoken: String
+    let shortcut: KeyEquivalent
+    var count = 0
+    var dot = false
+    @State private var hovering = false
+
+    var body: some View {
         let selected = tab == value
-        return Button { tab = value } label: {
-            HStack(spacing: 5) {
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
+        Button { tab = value } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 11.5, weight: .semibold))
+                Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .foregroundStyle(selected ? PTColor.onTint : Color.secondary)
+                        .padding(.horizontal, 5).frame(minWidth: 16, minHeight: 15)
+                        .background(selected ? PTColor.tint : Color.primary.opacity(0.1), in: Capsule())
+                }
                 if dot { Circle().fill(PTColor.attention).frame(width: 6, height: 6) }
             }
-            .foregroundStyle(selected ? Color.primary : Color.secondary)
-            .frame(maxWidth: .infinity, minHeight: 24)
+            .foregroundStyle(selected ? PTColor.tintText : hovering ? Color.primary : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 30)
             .background {
                 if selected {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(PTColor.surface)
-                        .shadow(color: .black.opacity(0.12), radius: 1, y: 0.5)
+                    Capsule()
+                        .fill(PTColor.tint.opacity(0.16))
+                        .overlay(Capsule().strokeBorder(PTColor.tint.opacity(0.35), lineWidth: 1))
+                        .matchedGeometryEffect(id: "light", in: light)
+                } else if hovering {
+                    Capsule().fill(Color.primary.opacity(0.05))
                 }
             }
-            .contentShape(Rectangle())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .keyboardShortcut(shortcut, modifiers: .command)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .help("\(title) (⌘\(String(shortcut.character)))")
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -822,6 +852,7 @@ private struct OnThisMacSection: View {
     @EnvironmentObject private var session: SessionCoordinator
     @EnvironmentObject private var shell: RemoteShellController
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     @State private var fullDiskAccess = true
 
     var body: some View {
@@ -829,9 +860,9 @@ private struct OnThisMacSection: View {
         if session.remoteShellEnabled || !running.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 PanelSectionTitle("On this Mac now").padding(.bottom, 2)
-                // Each running session, with the way to it from here: a phone's
-                // shell opens in a terminal window, beside the phone.
-                ForEach(shell.terminals.prefix(Self.sessionRows)) { terminal in
+                // The most recently active sessions, with the way to each from
+                // here: Open shows it in the Shells window, beside the phone.
+                ForEach(recent) { terminal in
                     SessionRow(terminal: terminal)
                 }
                 statusLine(open: running.count)
@@ -843,13 +874,31 @@ private struct OnThisMacSection: View {
     /// Most sessions listed one by one; the row under them counts them all.
     private static let sessionRows = 5
 
+    private var recent: [ShellSessionDetail] {
+        Array(shell.terminals.sorted { $0.info.lastOutputAt > $1.info.lastOutputAt }.prefix(Self.sessionRows))
+    }
+
+    /// With shells running, the line opens the Shells window (every one of
+    /// them, and Clean Up); otherwise Remote Shell settings.
     private func statusLine(open: Int) -> some View {
-        Button { SettingsWindow.show(openSettings, tab: .remoteShell) } label: {
+        let showsAll = open > 0 && !needsSetup
+        return Button {
+            if showsAll {
+                openWindow(id: ShellsWindow.id)
+                NSApp.activate()
+            } else {
+                SettingsWindow.show(openSettings, tab: .remoteShell)
+            }
+        } label: {
             PanelRow(symbol: "apple.terminal", symbolColor: needsSetup ? .secondary : PTColor.tintText,
                      fill: needsSetup ? PTColor.attention.opacity(0.1) : .clear) {
                 Text(shellStatus(open: open)).font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(needsSetup ? PTColor.attentionText : .primary)
             } trailing: {
+                if showsAll {
+                    Text(open > Self.sessionRows ? "Show all \(open)" : "Show all")
+                        .font(.system(size: 11.5, weight: .medium)).foregroundStyle(PTColor.tintText)
+                }
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                     .foregroundStyle(needsSetup ? PTColor.attentionText : .secondary)
                     .accessibilityHidden(true)
@@ -857,8 +906,8 @@ private struct OnThisMacSection: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PanelRowButtonStyle(attention: needsSetup))
-        .help("Open Remote Shell settings")
-        .accessibilityHint("Opens Remote Shell settings")
+        .help(showsAll ? "Every shell on this Mac in one window, with Clean Up for ones nobody has touched" : "Open Remote Shell settings")
+        .accessibilityHint(showsAll ? "Opens the Shells window" : "Opens Remote Shell settings")
     }
 
     /// Full Disk Access is the one thing left to set up that this line says;
@@ -879,6 +928,7 @@ private struct OnThisMacSection: View {
 /// (asked first, under the row).
 private struct SessionRow: View {
     @EnvironmentObject private var shell: RemoteShellController
+    @Environment(\.openWindow) private var openWindow
     let terminal: ShellSessionDetail
     @State private var ending = false
 
@@ -901,25 +951,19 @@ private struct SessionRow: View {
             RowText(title: terminal.info.title, detail: place(opener))
         } trailing: {
             HStack(spacing: 6) {
-                if terminal.macViewers == 0 {
-                    Button("Open here") { shell.openInTerminal(terminal.id) }
-                        .controlSize(.small)
-                        .help("Show this session in a terminal window on this Mac. Whoever is attached to it keeps it too.")
-                        .accessibilityLabel("Open \(terminal.info.title) in a terminal here")
-                } else {
-                    if terminal.phoneAttached {
-                        Image(systemName: "dot.radiowaves.left.and.right").font(.caption.weight(.semibold)).foregroundStyle(PTColor.tintText)
-                            .help("\(someone.capitalizedFirst) is looking at this terminal")
-                            .accessibilityLabel("\(someone.capitalizedFirst) is attached")
-                    }
-                    // A phone's or computer's session shown here: take it off this Mac's windows at any time.
-                    if terminal.origin == .phone {
-                        Button("Stop Showing Here") { shell.stopShowingHere(terminal.id) }
-                            .controlSize(.small)
-                            .help("Stop showing this session in terminal windows here. It keeps running for whoever opened it.")
-                            .accessibilityLabel("Stop showing \(terminal.info.title) here")
-                    }
+                if terminal.phoneAttached {
+                    Image(systemName: "dot.radiowaves.left.and.right").font(.caption.weight(.semibold)).foregroundStyle(PTColor.tintText)
+                        .help("\(someone.capitalizedFirst) is looking at this terminal")
+                        .accessibilityLabel("\(someone.capitalizedFirst) is attached")
                 }
+                Button("Open") {
+                    shell.shellsWindowFocus = terminal.id
+                    openWindow(id: ShellsWindow.id)
+                    NSApp.activate()
+                }
+                .controlSize(.small)
+                .help("Show this session in Passthrough's Shells window and type into it there. Whoever is attached to it keeps it too.")
+                .accessibilityLabel("Open \(terminal.info.title)")
                 endMenu
             }
         }
@@ -929,6 +973,12 @@ private struct SessionRow: View {
     /// Ending the session is apart from the buttons beside it: those only change where it shows.
     private var endMenu: some View {
         Menu {
+            Button("Open in Terminal App") { shell.openInTerminal(terminal.id) }
+            // A phone's or computer's session shown in terminal windows here: take it off them at any time.
+            if terminal.origin == .phone, terminal.macViewers > 0 {
+                Button("Stop Showing in Terminal Windows") { shell.stopShowingHere(terminal.id) }
+            }
+            Divider()
             Button("End Session…") { ending = true }
         } label: {
             Image(systemName: "ellipsis.circle").font(.system(size: 12, weight: .semibold))
@@ -937,7 +987,7 @@ private struct SessionRow: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .foregroundStyle(.secondary)
-        .help("End this session")
+        .help("Open in your terminal app, or end this session")
         .accessibilityLabel("More for \(terminal.info.title)")
     }
 
