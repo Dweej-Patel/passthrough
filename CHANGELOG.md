@@ -19,6 +19,9 @@ rebuild** notes first. The Mac and phone apps update together.
   printed something, so a shell in a folder on a sleeping disk or a lost
   network share holds up nothing but its own place, and a shell left alone
   isn't read at all. With an older Mac, or a PC, the list is as before.
+* **Passthrough Remote 1.1** (App Store, in review) has the shell list by
+  project, with shell names shown everywhere from 1.3.0. The list by project
+  needs this Mac release; its notes say 1.4.0.
 
 ### Fixed
 
