@@ -5,7 +5,7 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
-## Unreleased
+## 1.4.0
 
 ### Added
 
@@ -19,6 +19,19 @@ rebuild** notes first. The Mac and phone apps update together.
   printed something, so a shell in a folder on a sleeping disk or a lost
   network share holds up nothing but its own place, and a shell left alone
   isn't read at all. With an older Mac, or a PC, the list is as before.
+* **Passthrough Remote 1.1** (App Store, in review) has the shell list by
+  project, with shell names shown everywhere from 1.3.0. The list by project
+  needs Passthrough 1.4.0 or later on the Mac.
+
+### Fixed
+
+* **Mac Shells window: a shell the phone has left is drawn at the window's
+  size.** A phone stays attached to the last shell it opened, and the shell
+  kept the phone's size after the phone went back to its list: the Shells
+  window showed it at iPhone width until typed into, and went back to it on
+  switching shells. Now a phone that isn't showing a shell no longer sets
+  its size: the shell keeps its size, and the Shells window draws it at its
+  own. Opening the shell on the phone again takes the phone's size back.
 
 ## 1.3.0
 

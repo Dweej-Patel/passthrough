@@ -20,6 +20,11 @@ public protocol ShellAttachment: AnyObject, Sendable {
     /// then (Claude Code's "done") is seen. A phone says so; a terminal
     /// window on the Mac is on its screen.
     var isLooking: Bool { get }
+    /// This client said it has stopped showing the session (a phone that left
+    /// its terminal stays attached to it): the terminal's size doesn't follow
+    /// it meanwhile, and a Mac window showing the session takes its own.
+    /// False for a client that never says either way.
+    var isAway: Bool { get }
     /// The session's terminal is this many columns and rows now: on attach,
     /// before the replay, and as whoever it follows changes. A client that
     /// can't change its own size to match (a window joined beside a wider
@@ -32,6 +37,7 @@ public extension ShellAttachment {
     func shellReplayed(session: String) {}
     func shellResized(session: String, cols: Int, rows: Int) {}
     var isLooking: Bool { true }
+    var isAway: Bool { false }
 }
 
 /// Where a session was started: by a phone, or in a terminal window on the Mac.
@@ -424,7 +430,9 @@ public final class ShellSessionManager: @unchecked Sendable {
             // A Mac window joining a session someone else is using leaves its
             // size alone until someone types in the window: resizing redraws
             // the prompt, which can wipe the lines the window is about to be shown.
-            let joins = shared && (watching || (session.active != nil && session.active != ObjectIdentifier(client)))
+            // Nobody is using it when the one it follows has left (a phone
+            // that went back to its list), or it follows no one.
+            let joins = shared && followed(session).map { $0 !== client && !$0.isAway } ?? false
             let sizeBefore = session.size
             if session.running, !joins {
                 session.active = ObjectIdentifier(client)
@@ -490,10 +498,25 @@ public final class ShellSessionManager: @unchecked Sendable {
 
     /// `client` (a phone) has its terminal on screen now: a result waiting
     /// in what it shows is seen.
+    /// (Its size comes back with its attach: a phone attaches each time it
+    /// shows a session, after saying it is looking.)
     public func lookedAt(client: ShellAttachment) {
         queue.async { [self] in
             for session in table.values where session.attachment === client || session.viewers.contains(where: { $0.client === client }) {
                 markResultSeen(session)
+            }
+        }
+    }
+
+    /// `client` (a phone) no longer shows the session it stays attached to
+    /// (`isAway`): the terminal follows no one and keeps its size, until
+    /// someone types or attaches, or a Mac window shows it (`attach`). Not
+    /// handed to a Mac terminal window here: nobody may be at it, and each
+    /// trip to the phone's list would redraw the session twice.
+    public func lookedAway(client: ShellAttachment) {
+        queue.async { [self] in
+            for session in table.values where session.active == ObjectIdentifier(client) {
+                session.active = nil
             }
         }
     }
@@ -549,7 +572,7 @@ public final class ShellSessionManager: @unchecked Sendable {
                 if let index = session.viewers.firstIndex(where: { $0.client === client }) { session.viewers[index].size = size }
                 // Followed by nobody, the session takes a terminal's size, but not a view's that only watches it.
                 let watches = session.viewers.contains { $0.client === client && $0.watching }
-                guard session.active == ObjectIdentifier(client) || (session.active == nil && !watches) else { return }
+                guard session.active == ObjectIdentifier(client) || (session.active == nil && !watches && !client.isAway) else { return }
             }
             resize(session, to: size)
         }
@@ -666,12 +689,14 @@ public final class ShellSessionManager: @unchecked Sendable {
     /// The client the session followed is gone: it follows whoever is left
     /// (the attachment, else the Mac window that came last) at that one's
     /// size, so what that terminal shows isn't drawn for one that isn't there.
+    /// A phone that said it isn't showing the session (`isAway`) isn't left:
+    /// with no one else, the session follows no one and keeps its size.
     private func followNext(_ session: Session) {
         session.active = nil
         let next: (ShellAttachment, Size)?
-        if let attachment = session.attachment, let size = session.attachmentSize {
+        if let attachment = session.attachment, !attachment.isAway, let size = session.attachmentSize {
             next = (attachment, size)
-        } else if let viewer = session.viewers.last(where: { !$0.watching }) {
+        } else if let viewer = session.viewers.last(where: { !$0.watching && !$0.client.isAway }) {
             next = (viewer.client, viewer.size)
         } else {
             next = nil
@@ -679,6 +704,12 @@ public final class ShellSessionManager: @unchecked Sendable {
         guard let (client, size) = next, session.running else { return }
         session.active = ObjectIdentifier(client)
         if size != session.size { resize(session, to: size) }
+    }
+
+    /// The client the session's terminal follows, if it is still there.
+    private func followed(_ session: Session) -> ShellAttachment? {
+        guard let active = session.active else { return nil }
+        return session.clients.first { ObjectIdentifier($0) == active }
     }
 
     /// The size `client`'s terminal last had, if it is looking at `session`.
