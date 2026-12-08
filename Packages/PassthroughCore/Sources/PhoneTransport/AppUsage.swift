@@ -18,12 +18,20 @@ import Foundation
 public enum NettopCommand {
     public static let path = "/usr/bin/nettop"
 
-    /// Bounded batches: an unbounded `-L 0` run ignores `-s` and spins a core.
+    /// One sample and out. On macOS 27.2 nettop doesn't sleep between the
+    /// samples of a run: it uses more than a core for as long as it runs
+    /// (measured with `-s 2 -L 30` and with `-s 1 -L 2`; `-L 0` did it on
+    /// earlier versions too). A run of a single sample costs about 50 ms of
+    /// processor time, so each run takes one and the sampler waits `pause`
+    /// between runs.
     /// `-n` keeps addresses numeric: nettop otherwise swaps in host names as it
     /// resolves them, changing a socket's label between samples.
-    public static func arguments(samples: Int = 30, interval: Int = 2) -> [String] {
-        ["-n", "-c", "-x", "-s", String(interval), "-L", String(samples), "-J", "interface,bytes_in,bytes_out"]
+    public static func arguments(samples: Int = 1, interval: Int = 2) -> [String] {
+        ["-n", "-c", "-x"] + (samples > 1 ? ["-s", String(interval)] : []) + ["-L", String(samples), "-J", "interface,bytes_in,bytes_out"]
     }
+
+    /// The wait between runs: how often usage is read.
+    public static let pause: TimeInterval = 5
 }
 
 /// One socket row: its owner, interface and running totals since it opened.
@@ -142,7 +150,7 @@ public struct AppUsageTally {
     /// Complete samples a socket can be left out of before it is forgotten.
     /// A live socket missing from one sample must not count its whole total
     /// again when it's back; closed sockets must not pile up. 15 samples is
-    /// 30 seconds at the sampler's interval.
+    /// 75 seconds at the sampler's interval.
     public static let forgetAfterMissedSamples = 15
 
     private struct Socket: Hashable {
@@ -166,6 +174,14 @@ public struct AppUsageTally {
             dropping = true
             return
         }
+        dropping = false
+        close(complete: true)
+    }
+
+    /// The sample being read is all there: credit it now rather than when
+    /// the next one starts. For runs of one sample each, read as one long
+    /// batch, so only the very first is dropped.
+    public mutating func endSample() {
         dropping = false
         close(complete: true)
     }
@@ -272,20 +288,18 @@ public enum AppBundle {
     }
 }
 
-/// Whether to relaunch `nettop` after a batch ends: batches that end within
-/// `minimumRun` several times in a row mean it is failing, not finishing.
+/// Whether to run `nettop` again after a run ends: runs that print no sample
+/// several times in a row mean it is failing.
 public struct BatchRestartPolicy {
-    public let minimumRun: TimeInterval
-    public let maxQuickExits: Int
-    private var quickExits = 0
+    public let maxEmptyRuns: Int
+    private var emptyRuns = 0
 
-    public init(minimumRun: TimeInterval = 5, maxQuickExits: Int = 3) {
-        self.minimumRun = minimumRun
-        self.maxQuickExits = maxQuickExits
+    public init(maxEmptyRuns: Int = 3) {
+        self.maxEmptyRuns = maxEmptyRuns
     }
 
-    public mutating func shouldRelaunch(afterRunOf duration: TimeInterval) -> Bool {
-        quickExits = duration < minimumRun ? quickExits + 1 : 0
-        return quickExits < maxQuickExits
+    public mutating func shouldRelaunch(sampled: Bool) -> Bool {
+        emptyRuns = sampled ? 0 : emptyRuns + 1
+        return emptyRuns < maxEmptyRuns
     }
 }

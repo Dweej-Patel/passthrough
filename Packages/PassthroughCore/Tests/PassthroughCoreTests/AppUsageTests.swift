@@ -452,21 +452,49 @@ final class AppBundleTests: XCTestCase {
 }
 
 final class BatchRestartPolicyTests: XCTestCase {
-    func testFullBatchesAlwaysRelaunch() {
+    func testRunsThatSampleAlwaysRelaunch() {
         var p = BatchRestartPolicy()
-        for _ in 0..<10 { XCTAssertTrue(p.shouldRelaunch(afterRunOf: 60)) }
+        for _ in 0..<10 { XCTAssertTrue(p.shouldRelaunch(sampled: true)) }
     }
-    func testThreeQuickExitsInARowGiveUp() {
+    func testThreeEmptyRunsInARowGiveUp() {
         var p = BatchRestartPolicy()
-        XCTAssertTrue(p.shouldRelaunch(afterRunOf: 0.1))
-        XCTAssertTrue(p.shouldRelaunch(afterRunOf: 0.1))
-        XCTAssertFalse(p.shouldRelaunch(afterRunOf: 0.1))
+        XCTAssertTrue(p.shouldRelaunch(sampled: false))
+        XCTAssertTrue(p.shouldRelaunch(sampled: false))
+        XCTAssertFalse(p.shouldRelaunch(sampled: false))
     }
-    func testAFullBatchResetsTheCount() {
+    func testARunThatSamplesResetsTheCount() {
         var p = BatchRestartPolicy()
-        _ = p.shouldRelaunch(afterRunOf: 0.1); _ = p.shouldRelaunch(afterRunOf: 0.1)
-        XCTAssertTrue(p.shouldRelaunch(afterRunOf: 60))
-        XCTAssertTrue(p.shouldRelaunch(afterRunOf: 0.1))
+        _ = p.shouldRelaunch(sampled: false); _ = p.shouldRelaunch(sampled: false)
+        XCTAssertTrue(p.shouldRelaunch(sampled: true))
+        XCTAssertTrue(p.shouldRelaunch(sampled: false))
+    }
+}
+
+final class OneSampleRunsTests: XCTestCase {
+    private struct Names: AppResolver {
+        func identity(pid: Int32, processName: String) -> AppIdentity { AppIdentity(key: processName, name: processName) }
+    }
+
+    /// One run of nettop: a header, its rows, and the end of the run.
+    private func run(_ t: inout AppUsageTally, _ bytes: Int64) {
+        t.beginSample()
+        t.add(NettopRecord(pid: 1, processName: "app", label: "tcp4 a<->b", interface: "utun6", bytesIn: bytes, bytesOut: 0))
+        t.endSample()
+    }
+
+    func testRunsOfOneSampleDropTheFirstTakeTheSecondAsBaselineAndCountFromThere() {
+        var t = AppUsageTally(tracked: ["utun6"], resolver: Names())
+        run(&t, 0)        // dropped: nettop may not have read the counters yet
+        run(&t, 1_000)    // baseline: already moved before the session
+        XCTAssertEqual(t.attributed, 0)
+        run(&t, 1_500)
+        XCTAssertEqual(t.attributed, 500)   // credited as the run ends, not when the next begins
+        run(&t, 1_800)
+        XCTAssertEqual(t.attributed, 800)
+    }
+
+    func testTheProductionCommandTakesOneSample() {
+        XCTAssertEqual(NettopCommand.arguments(), ["-n", "-c", "-x", "-L", "1", "-J", "interface,bytes_in,bytes_out"])
     }
 }
 

@@ -25,6 +25,12 @@ rebuild** notes first. The Mac and phone apps update together.
 
 ### Fixed
 
+* **Mac: the top apps list no longer keeps a processor core busy.** On macOS
+  27.2 `nettop`, which the list reads, uses more than a whole core for as
+  long as it runs instead of sleeping between samples, so the Mac ran hot the
+  whole time passthrough was connected. It is now run for one sample every
+  five seconds, about 1% of a core. The list updates every five seconds
+  instead of every two.
 * **Mac Shells window: a shell the phone has left is drawn at the window's
   size.** A phone stays attached to the last shell it opened, and the shell
   kept the phone's size after the phone went back to its list: the Shells

@@ -3,9 +3,9 @@ import Darwin
 import PassthroughCore
 import PhoneTransport
 
-/// Per-app usage for the current session: runs `nettop` in bounded batches
-/// (an unbounded `-L 0` run ignores `-s` and spins a core) and tallies each
-/// app's growth on the tunnel's interface. See AppUsage.swift for what can
+/// Per-app usage for the current session: runs `nettop` for one sample every
+/// few seconds (left running it can spin a core, `NettopCommand`) and
+/// tallies each app's growth on the tunnel's interface. See AppUsage.swift for what can
 /// and cannot be attributed.
 @MainActor
 final class NettopSampler: ObservableObject {
@@ -84,6 +84,8 @@ private final class NettopEngine: @unchecked Sendable {
     private var session = Date.distantPast
     private var policy = BatchRestartPolicy()
     private var lastPublish = Date.distantPast
+    /// The run in progress has printed a sample.
+    private var sampled = false
 
     func start(tracked: Set<String>, session: Date) {
         queue.async { [self] in
@@ -119,13 +121,13 @@ private final class NettopEngine: @unchecked Sendable {
         let thisBatch = batch
         parser = NettopParser()
         pending = Data()
+        sampled = false
         let process = Process()
         process.executableURL = URL(fileURLWithPath: NettopCommand.path)
         process.arguments = NettopCommand.arguments()
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
-        let started = Date()
         // The batch ends at end of file, not at exit: nettop's last sample is
         // flushed as it exits and can reach us after the termination handler.
         // The handler runs serially, so EOF is queued after every chunk.
@@ -133,14 +135,14 @@ private final class NettopEngine: @unchecked Sendable {
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
-                self?.queue.async { self?.batchEnded(gen, thisBatch, ran: Date().timeIntervalSince(started)) }
+                self?.queue.async { self?.batchEnded(gen, thisBatch) }
                 return
             }
             self?.queue.async { self?.consume(data, gen, thisBatch) }
         }
         // Fallback in case end of file never arrives; a no-op once it has.
         process.terminationHandler = { [weak self] _ in
-            self?.queue.asyncAfter(deadline: .now() + 2) { self?.batchEnded(gen, thisBatch, ran: Date().timeIntervalSince(started)) }
+            self?.queue.asyncAfter(deadline: .now() + 2) { self?.batchEnded(gen, thisBatch) }
         }
         do {
             try process.run()
@@ -165,6 +167,7 @@ private final class NettopEngine: @unchecked Sendable {
     private func feed(_ line: String) {
         switch parser.parse(line) {
         case .header:
+            sampled = true
             tally?.beginSample()
             publishIfDue()
         case .connection(let record):
@@ -180,19 +183,20 @@ private final class NettopEngine: @unchecked Sendable {
         onUpdate?(session, tally.top(5), tally.attributed)
     }
 
-    private func batchEnded(_ gen: Int, _ thisBatch: Int, ran: TimeInterval) {
+    private func batchEnded(_ gen: Int, _ thisBatch: Int) {
         guard gen == generation, thisBatch == batch, thisBatch != endedBatch else { return }
         endedBatch = thisBatch
         process = nil
         if !pending.isEmpty { feed(String(decoding: pending, as: UTF8.self)) }
         pending = Data()
-        tally?.endBatch()
+        // Each run is one sample: it is all there, so it is credited now.
+        tally?.endSample()
         lastPublish = .distantPast
         publishIfDue()
-        if policy.shouldRelaunch(afterRunOf: ran) {
-            launch(gen)
+        if policy.shouldRelaunch(sampled: sampled) {
+            queue.asyncAfter(deadline: .now() + NettopCommand.pause) { [weak self] in self?.launch(gen) }
         } else {
-            ptLog(.warning, "Per-app usage stopped: nettop keeps exiting straight away")
+            ptLog(.warning, "Per-app usage stopped: nettop keeps exiting without a sample")
             onUnavailable?(session)
         }
     }
