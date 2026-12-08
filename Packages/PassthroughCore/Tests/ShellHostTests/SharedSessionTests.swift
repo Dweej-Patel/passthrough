@@ -82,6 +82,22 @@ final class SharedSessionTests: XCTestCase {
         wait("both told once the narrow one is typed into") { narrow.sizes.last == "90x30" && wide.sizes.last == "90x30" }
     }
 
+    /// Looking at a shell in the Shells window changes nothing in it: the
+    /// session keeps its size (no redrawn prompt, so it stays idle) until the
+    /// view is typed into, and the view isn't a terminal window showing it.
+    func testAWatchingViewTakesItsSizeOnlyOnceTypedInto() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
+        let view = Client()
+        try manager.attach(id, client: view, cols: 120, rows: 40, shared: true, watching: true)
+        wait("told the session's own size") { view.sizes == ["80x24"] }
+        manager.resize(id, cols: 130, rows: 45, from: view)
+        XCTAssertEqual(manager.details.first { $0.id == id }?.macViewers, 0)
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertEqual(view.sizes, ["80x24"], "the view's window changing size isn't the session's")
+        manager.input(id, Data("echo hi\n".utf8), from: view)
+        wait("its size once typed into") { view.sizes.last == "130x45" }
+    }
+
     func testASecondPhoneStillTakesOverTheFirstAndLeavesTheMacTerminal() throws {
         let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
         let first = Client(), second = Client(), mac = Client()

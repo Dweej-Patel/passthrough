@@ -86,6 +86,9 @@ public final class ShellSessionManager: @unchecked Sendable {
     private struct Viewer {
         let client: ShellAttachment
         var size: Size
+        /// A view that draws the session at whatever size it has (`attach`'s
+        /// `watching`): its own size counts only once it is typed into.
+        var watching = false
     }
 
     private struct Size: Equatable {
@@ -176,19 +179,9 @@ public final class ShellSessionManager: @unchecked Sendable {
                              theme: theme, status: running ? status : nil, lastLine: lastLine, place: place)
         }
 
-        /// Where its shell was when last looked, and when that was.
-        private var lastPlace: ShellPlace?
-        private var placeReadAt = Date.distantPast
-
-        /// Where its shell is. Read at most every couple of seconds, since the
-        /// list is asked for far more often than a shell changes folder or
-        /// branch; an ended session keeps the place it ended in.
-        private var place: ShellPlace? {
-            guard running, Date().timeIntervalSince(placeReadAt) > 2 else { return lastPlace }
-            placeReadAt = Date()
-            if let found = ShellPlace.of(processID: process.pid) { lastPlace = found }
-            return lastPlace
-        }
+        /// Where its shell is, as `readPlaces` last found it; an ended
+        /// session keeps the place it ended in.
+        var place: ShellPlace?
 
         /// The question it waits on: what the program says when it reports
         /// its status (nothing while it isn't blocked), else what its screen
@@ -213,6 +206,9 @@ public final class ShellSessionManager: @unchecked Sendable {
     private static let titleLimit = 60
     /// How much output after a typed line's return may still carry its echo.
     private static let echoWindow = 2048
+    /// The most output looked through for a typed line's echo: a line editor
+    /// that redraws the line at every key prints far less than this.
+    private static let echoScan = 64 * 1024
     private static let typedLimit = 512
     private static let closeTimeout: TimeInterval = 5
     /// How long `redraw` leaves the terminal shorter: long enough for the
@@ -280,7 +276,8 @@ public final class ShellSessionManager: @unchecked Sendable {
     public var details: [ShellSessionDetail] {
         queue.sync {
             order.compactMap { table[$0] }.map {
-                ShellSessionDetail(info: themed($0.info), origin: $0.origin, phoneAttached: $0.attachment != nil, macViewers: $0.viewers.count,
+                ShellSessionDetail(info: themed($0.info), origin: $0.origin, phoneAttached: $0.attachment != nil,
+                                   macViewers: $0.viewers.filter { !$0.watching }.count,
                                    openedBy: $0.openedBy)
             }
         }
@@ -343,8 +340,56 @@ public final class ShellSessionManager: @unchecked Sendable {
             process.start()
             ptLog(.info, "shell: opened session")
             notifyChange()
+            schedulePlaces()
         }
         return id
+    }
+
+    // MARK: Where each shell is
+
+    /// Where the running shells are is read on a queue of its own: reading a
+    /// folder on a disk that is asleep, or a network share that has gone, can
+    /// wait a long time, and nothing else (input, output, the list) may wait
+    /// with it. One reading at a time, every few seconds while a session runs;
+    /// a reading still waiting is left to finish, and the next comes after it.
+    private let placesQueue = DispatchQueue(label: "passthrough.shell.places", qos: .utility)
+    private var readingPlaces = false    // queue-confined
+    private var placesScheduled = false  // queue-confined
+    static let placeInterval: TimeInterval = 3
+
+    /// On `queue`: reads the places after `delay`, unless a reading is already due.
+    private func schedulePlaces(after delay: TimeInterval = 0) {
+        guard !placesScheduled, !readingPlaces else { return }
+        placesScheduled = true
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            placesScheduled = false
+            readPlaces()
+        }
+    }
+
+    /// On `queue`: hands the running shells' processes to `placesQueue`, and
+    /// takes back where each is; a session whose place changed is listed again.
+    private func readPlaces() {
+        let running = table.values.filter(\.running).map { ($0.id, $0.process.pid) }
+        // None running: the next `open` starts the readings again.
+        guard !running.isEmpty, !readingPlaces else { return }
+        readingPlaces = true
+        placesQueue.async { [weak self] in
+            let found = running.map { (id: $0.0, place: ShellPlace.of(processID: $0.1)) }
+            self?.queue.async { [weak self] in
+                guard let self else { return }
+                readingPlaces = false
+                var changed = false
+                for (id, place) in found {
+                    guard let place, let session = table[id], session.running, session.place != place else { continue }
+                    session.place = place
+                    changed = true
+                }
+                if changed { notifyChange() }
+                schedulePlaces(after: Self.placeInterval)
+            }
+        }
     }
 
     /// Replays the scrollback to `client`, then streams live output to it. A client
@@ -354,8 +399,14 @@ public final class ShellSessionManager: @unchecked Sendable {
     /// `shared` is a terminal on the Mac: it is added beside the attachment,
     /// takes nothing over and is never taken over (`detach` removes it).
     /// Either way the terminal takes this client's size, until someone else types.
+    ///
+    /// `watching` is a shared view that can draw the session at any size (the
+    /// Shells window): looking at a session changes nothing in it, so it takes
+    /// this client's size only once it is typed into, and until then the
+    /// client isn't counted as a terminal window showing it.
     @discardableResult
-    public func attach(_ id: String, client: ShellAttachment, cols: Int, rows: Int, shared: Bool = false) throws -> UInt64 {
+    public func attach(_ id: String, client: ShellAttachment, cols: Int, rows: Int, shared: Bool = false,
+                       watching: Bool = false) throws -> UInt64 {
         try queue.sync {
             guard let session = table[id] else { throw ShellError.noSuchSession }
             lastGeneration += 1
@@ -368,7 +419,7 @@ public final class ShellSessionManager: @unchecked Sendable {
             // A Mac window joining a session someone else is using leaves its
             // size alone until someone types in the window: resizing redraws
             // the prompt, which can wipe the lines the window is about to be shown.
-            let joins = shared && session.active != nil && session.active != ObjectIdentifier(client)
+            let joins = shared && (watching || (session.active != nil && session.active != ObjectIdentifier(client)))
             let sizeBefore = session.size
             if session.running, !joins {
                 session.active = ObjectIdentifier(client)
@@ -397,7 +448,7 @@ public final class ShellSessionManager: @unchecked Sendable {
             if session.running, client.isLooking { markResultSeen(session) }
             if session.running, shared {
                 session.viewers.removeAll { $0.client === client }
-                session.viewers.append(Viewer(client: client, size: size))
+                session.viewers.append(Viewer(client: client, size: size, watching: shared && watching))
                 notifyViewers()
             } else if session.running {
                 session.attachment = client
@@ -463,11 +514,13 @@ public final class ShellSessionManager: @unchecked Sendable {
                 }
             }
             guard !data.isEmpty else { return }
+            // Asked before the write: the program puts echo back once it has read the line.
+            let hidden = !typed.isEmpty && session.process.hidesTyping
             session.process.write(data)
             // A terminal's answers alone: nobody typed, so nothing was answered either.
             guard !typed.isEmpty else { return }
             markResultSeen(session)
-            learnTitle(from: typed, session: session)
+            learnTitle(from: typed, session: session, hidden: hidden)
             // Someone answered: it isn't waiting any more, and only what
             // comes next can ask again.
             session.tail.removeAll(keepingCapacity: true)
@@ -489,7 +542,9 @@ public final class ShellSessionManager: @unchecked Sendable {
             if let client {
                 if session.attachment === client { session.attachmentSize = size }
                 if let index = session.viewers.firstIndex(where: { $0.client === client }) { session.viewers[index].size = size }
-                guard session.active == nil || session.active == ObjectIdentifier(client) else { return }
+                // Followed by nobody, the session takes a terminal's size, but not a view's that only watches it.
+                let watches = session.viewers.contains { $0.client === client && $0.watching }
+                guard session.active == ObjectIdentifier(client) || (session.active == nil && !watches) else { return }
             }
             resize(session, to: size)
         }
@@ -531,8 +586,9 @@ public final class ShellSessionManager: @unchecked Sendable {
     public func rename(_ id: String, to name: String) {
         queue.async { [self] in
             guard let session = table[id], session.running else { return }
+            // The prompts come filled in with the title: saving one as it came names nothing.
             let cleaned = ShellSessionNames.cleaned(name)
-            let given = cleaned.isEmpty ? nil : cleaned
+            let given = cleaned.isEmpty || cleaned == session.title ? nil : cleaned
             guard given != session.givenName else { return }
             session.givenName = given
             session.writer.setTitle(session.shownTitle)
@@ -610,7 +666,7 @@ public final class ShellSessionManager: @unchecked Sendable {
         let next: (ShellAttachment, Size)?
         if let attachment = session.attachment, let size = session.attachmentSize {
             next = (attachment, size)
-        } else if let viewer = session.viewers.last {
+        } else if let viewer = session.viewers.last(where: { !$0.watching }) {
             next = (viewer.client, viewer.size)
         } else {
             next = nil
@@ -833,8 +889,18 @@ public final class ShellSessionManager: @unchecked Sendable {
     /// one the last line, so a line typed at a no-echo prompt (a password)
     /// is never either. Only printable
     /// input counts; escape sequences (arrow keys…) are skipped whole, and
-    /// ctrl-C or ctrl-U start the line over.
-    private func learnTitle(from data: Data, session: Session) {
+    /// ctrl-C or ctrl-U start the line over. Nothing typed while the terminal
+    /// hides typing (`hidden`: a password prompt) is kept at all, since the
+    /// output after a password can hold it by chance (a host or user name).
+    /// Nor are keys pressed in a full-screen program (a pager, an editor):
+    /// they aren't a line, and would be stuck to the front of the next one.
+    private func learnTitle(from data: Data, session: Session, hidden: Bool = false) {
+        if hidden || session.scrollback.modes.isAlternateScreen {
+            session.typed = Data()
+            session.lineStart = nil
+            session.inputEscape = .none
+            return
+        }
         for byte in data {
             switch session.inputEscape {
             case .escape:
@@ -880,7 +946,9 @@ public final class ShellSessionManager: @unchecked Sendable {
     /// aside); drops it once its echo window has passed.
     private func adoptEchoedTitle(_ session: Session) {
         guard let pending = session.pendingTitle else { return }
-        let since = min(session.outputCount - pending.from, RemoteShell.scrollbackBytes)
+        // A line's echo is what was printed while it was typed, and a little
+        // after: looking further back only costs time, on every output.
+        let since = min(session.outputCount - pending.from, Self.echoScan)
         if Self.echoShows(pending.text, in: session.scrollback.contents.suffix(since)) {
             session.pendingTitle = nil
             let changed = !session.titleKnown || session.lastLine != pending.text

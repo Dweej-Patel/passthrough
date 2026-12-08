@@ -346,6 +346,57 @@ final class ShellSessionManagerTests: XCTestCase {
         XCTAssertFalse(store.entries().contains { $0.title.contains("hunter2") })
     }
 
+    /// A password that the output after it happens to hold (a host name in a
+    /// login banner, a user name in the next prompt) is still not a line the
+    /// shell echoed: it was typed while the terminal hid typing.
+    func testAPasswordTheNextOutputHoldsIsNeverTheTitleOrLastLine() throws {
+        manager = ShellSessionManager(
+            transcripts: store,
+            command: { ("/bin/sh", ["-c", "stty -echo; read line; stty echo; echo welcome to hunter2-secret; exec /bin/sh"]) },
+            environment: { ["PATH": "/usr/bin:/bin", "TERM": "xterm-256color", "PS1": "$ "] },
+            directory: URL(fileURLWithPath: "/tmp"))
+        let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
+        Thread.sleep(forTimeInterval: 0.3)   // stty has run
+        manager.input(id, Data("hunter2-secret\r".utf8))
+        wait("read finished") { String(decoding: (try? store.output(of: id)) ?? Data(), as: UTF8.self).contains("welcome to") }
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertEqual(info(id)?.title, "~")
+        XCTAssertNil(info(id)?.lastLine)
+        manager.input(id, Data("echo visible\r".utf8))
+        wait("echoed command is the title") { info(id)?.title == "echo visible" }
+        XCTAssertEqual(info(id)?.lastLine, "echo visible")
+    }
+
+    /// Where a shell is comes with the list once read, and again when it
+    /// changes folder, read away from the session's own work.
+    func testASessionsPlaceIsListedAndFollowsItsFolder() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
+        wait("place read") { info(id)?.place != nil }
+        XCTAssertEqual(info(id)?.place?.directory.hasSuffix("/tmp"), true)
+        manager.input(id, Data("cd /usr\r".utf8))
+        wait("place follows the folder", timeout: 15) { info(id)?.place?.directory == "/usr" }
+        XCTAssertEqual(info(id)?.place?.project, "usr")
+    }
+
+    /// Saving the rename prompt as it came (it is filled in with the title)
+    /// names nothing: the title still follows the first command.
+    func testRenamingToTheTitleGivesNoName() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
+        manager.rename(id, to: "~")
+        manager.input(id, Data("echo hello\r".utf8))
+        wait("title set") { info(id)?.title == "echo hello" }
+        manager.rename(id, to: "deploy")
+        wait("renamed") { info(id)?.title == "deploy" }
+        manager.rename(id, to: "echo hello")
+        manager.input(id, Data("echo other\r".utf8))
+        wait("last line follows") { info(id)?.lastLine == "echo other" }
+        XCTAssertEqual(info(id)?.title, "echo hello")
+        manager.rename(id, to: "x")
+        wait("renamed again") { info(id)?.title == "x" }
+        manager.rename(id, to: "")
+        wait("back to its title") { info(id)?.title == "echo hello" }
+    }
+
     /// Arrow keys (CSI and SS3) and a line cleared with ctrl-U or ctrl-C
     /// don't end up in the title.
     func testEscapesAndClearedLinesStayOutOfTheTitle() throws {

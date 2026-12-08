@@ -462,7 +462,8 @@ public final class ShellClient: @unchecked Sendable {
     }
 
     /// Names a running session on the Mac, for everyone who lists it; an empty
-    /// name goes back to its title. An older Mac answers `.failed(.badRequest)`.
+    /// name goes back to its title. Only for a host that says it takes it
+    /// (`HostInfo.rename`): any other answers `.failed(.badRequest)`.
     public func rename(_ session: String, to name: String) {
         var m = ShellEnvelope(t: ShellEnvelope.rename)
         m.session = session; m.name = name

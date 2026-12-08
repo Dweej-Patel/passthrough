@@ -1,8 +1,60 @@
 # Changelog
 
 What changed between builds, with anything you must do when you rebuild and
-reinstall. There are no signed releases: everyone builds from source, so read
-the **Before you rebuild** notes first. The Mac and phone apps update together.
+reinstall. Each version is also a GitHub release with a Mac and a Windows
+download (docs/RELEASING.md); if you build from source, read the **Before you
+rebuild** notes first. The Mac and phone apps update together.
+
+## Unreleased
+
+### Added
+
+* **iPhone: shells listed by project.** The Shells tab puts a computer's
+  shells under the project each is in, worktrees of one repository together,
+  most recently active first, with the branch beside each and a picture of
+  what it runs. Shells with no output for over a day are listed apart, with
+  one button that ends them all. The Mac tells the phone where each shell is
+  (`place` in the session list, `protocol/README.md`), reading it every few
+  seconds on its own, so a shell in a folder on a sleeping disk or a lost
+  network share can't hold anything up; with an older Mac, or a PC, the list
+  is as before.
+
+## 1.3.0
+
+### Added
+
+* **Mac: a Shells window.** Every shell running on the Mac in one window,
+  opened from the menu-bar panel's shells line or a shell's *Open*: the list
+  down the side and the selected shell live beside it, typed into right there
+  with no Terminal window, next to whoever else has it open.
+  - Shells sit under the project they are in, a checkout and its worktrees
+    together, with the branch beside each and a picture for what it runs;
+    ones idle for over a day are listed apart. Search finds a shell by name,
+    project or branch.
+  - Point at a shell for a button that ends it, select several (⌘A for all)
+    and end them together, or use *Clean Up* to end the ones untouched for a
+    day, 3 days or a week, or all of them. The question is answered with
+    Return (Esc cancels, Tab moves between the two buttons).
+  - A shell is drawn at the size it has (a wider terminal window's, a
+    phone's), in smaller text when it has to be, so its lines wrap where the
+    program put them; typed into here, it takes this window's size. Looking
+    at a shell changes nothing in it, so one left alone stays in the idle
+    list.
+  - While the window is open Passthrough is in the Dock and the app switcher,
+    its Dock icon counts the shells that need you, and a *Shell* menu has
+    ⌘1–9 to jump to a shell, ⇧⌘[ and ⇧⌘] for the previous and next, Rename,
+    Copy Folder Path, Show Folder in Finder and ⌘⌫ to end.
+* **A shell's name shows everywhere.** Renaming a shell on an iPhone or
+  iPad now names it on the Mac too: the Mac's list, its other phones and
+  computers and the shell's entry in Shell History all show the name, and
+  clearing it brings back the title. The rename prompt opens with the name
+  selected, and offers the last command typed in the shell as a name
+  (*Use "yarn dev"*). With an older Mac or a PC the name stays on the
+  phone, as before, and the prompt says which it will be. A line typed at a
+  password prompt is never a shell's title or its last command, even when
+  the output after it happens to hold the same text. Protocol: a `rename`
+  message, `rename` in `host` for a host that takes it, and `lastLine` in a
+  session's entry (`protocol/README.md`).
 
 ## 1.2.0
 
@@ -158,40 +210,6 @@ these steps as written and check each one before building.
 
 ### Added
 
-* **iPhone: shells listed by project.** The Shells tab puts a computer's
-  shells under the project each is in, worktrees of one repository together,
-  most recently active first,
-  with the branch beside each and a picture of what it runs. Shells with no
-  output for over a day are listed apart, with one button that ends them all.
-  The Mac tells the phone where each shell is (`place` in the session list,
-  `protocol/README.md`); with an older Mac, or a PC, the list is as before.
-* **Mac: a Shells window.** Every shell running on the Mac in one window,
-  opened from the menu-bar panel's shells line or a shell's *Open*: the list
-  down the side and the selected shell live beside it, typed into right there
-  with no Terminal window, next to whoever else has it open.
-  - Shells sit under the project they are in, a checkout and its worktrees
-    together, with the branch beside each and a picture for what it runs;
-    ones idle for over a day are listed apart. Search finds a shell by name,
-    project or branch.
-  - Point at a shell for a button that ends it, select several (⌘A for all)
-    and end them together, or use *Clean Up* to end the ones untouched for a
-    day, 3 days or a week, or all of them. The question is answered with
-    Return (Esc cancels, Tab moves between the two buttons).
-  - A shell that is also open in a wider terminal window is drawn at that
-    window's size, in smaller text, so its lines wrap where the program put
-    them; typed into here, it takes this window's size.
-  - While the window is open Passthrough is in the Dock and the app switcher,
-    its Dock icon counts the shells that need you, and a *Shell* menu has
-    ⌘1–9 to jump to a shell, ⇧⌘[ and ⇧⌘] for the previous and next, Rename,
-    Copy Folder Path, Show Folder in Finder and ⌘⌫ to end.
-* **A shell's name shows everywhere.** Renaming a shell on an iPhone or
-  iPad now names it on the Mac too: the Mac's list, its other phones and
-  computers and the shell's entry in Shell History all show the name, and
-  clearing it brings back the title. The rename prompt opens with the name
-  selected, and offers the last command typed in the shell as a name
-  (*Use "yarn dev"*). With an older Mac the name stays on the phone, as
-  before. Protocol: a `rename` message and `lastLine` in a session's entry
-  (`protocol/README.md`).
 * **Mac: Sharp Text for a PC's screen.** The PC Screen window asked Windows
   for a desktop the size of the window in points, so on a Retina display each
   Windows pixel was stretched over four and text looked soft next to Windows

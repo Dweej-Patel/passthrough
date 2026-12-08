@@ -75,7 +75,16 @@ struct ShellsWindow: View {
             refresh()
             takeFocus()
         }
-        .onDisappear { DockPresence.closed() }
+        .onDisappear {
+            // The count of shells waiting is this window's: nothing keeps it true once it has closed.
+            NSApp.dockTile.badgeLabel = nil
+            DockPresence.closed()
+        }
+        // A shell the search hides is no longer selected: End and ⌘⌫ act on what the list shows.
+        .onChange(of: query) { _, _ in
+            let shown = Set(listed.map(\.id))
+            if !selection.isSubset(of: shown) { selection.formIntersection(shown) }
+        }
         .onChange(of: shell.shellsWindowFocus) { _, _ in takeFocus() }
         .onChange(of: shell.terminals) { _, terminals in
             refresh()
@@ -267,7 +276,14 @@ struct ShellsWindow: View {
             copyPath: { if let place { copy(place.directory) } },
             showInFinder: { if let place { NSWorkspace.shared.open(URL(fileURLWithPath: place.directory)) } },
             openInTerminal: { if let selected { shell.openInTerminal(selected.id) } },
-            end: { endSelected() },
+            end: {
+                // ⌘⌫ in the search field is still the text key it is everywhere: the menu's key comes first.
+                if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+                    editor.deleteToBeginningOfLine(nil)
+                } else {
+                    endSelected()
+                }
+            },
             hasFolder: place != nil)
     }
 
@@ -286,11 +302,11 @@ struct ShellsWindow: View {
                 .navigationSubtitle(ShellListRow.place(terminal, opener: shell.opener(of: terminal), place: places[terminal.id]))
         } else if selection.count > 1 {
             ContentUnavailableView {
-                Label("\(selection.count) Shells Selected", systemImage: "checklist")
+                Label("\(selectedIDs.count) Shells Selected", systemImage: "checklist")
             } description: {
                 Text("Press ⌫ to end them, or select one to see it.")
             } actions: {
-                Button("End \(selection.count) Shells…", role: .destructive) { endSelected() }
+                Button("End \(selectedIDs.count) Shells…", role: .destructive) { endSelected() }
             }
             .navigationTitle("Shells")
         } else {
@@ -313,10 +329,10 @@ struct ShellsWindow: View {
             .help("Also show this shell in a window of your terminal app (⌘O)")
 
             Button { endSelected() } label: {
-                Label(selection.count > 1 ? "End \(selection.count) Shells" : "End Shell", systemImage: "xmark.circle")
+                Label(selectedIDs.count > 1 ? "End \(selectedIDs.count) Shells" : "End Shell", systemImage: "xmark.circle")
             }
-            .disabled(selection.isEmpty)
-            .help(selection.count > 1 ? "End the selected shells (⌘⌫)" : "End this shell (⌘⌫)")
+            .disabled(selectedIDs.isEmpty)
+            .help(selectedIDs.count > 1 ? "End the selected shells (⌘⌫)" : "End this shell (⌘⌫)")
 
             Menu {
                 Section("End shells nobody has touched for") {
@@ -387,6 +403,7 @@ struct ShellsWindow: View {
 
     private func refresh() {
         var times: [String: Double] = [:]
+        // Where each is comes read already (`ShellSessionManager.readPlaces`), off this thread.
         var found: [String: ShellPlace] = [:]
         var needsYou = 0
         for terminal in shell.freshTerminals() {
@@ -555,6 +572,12 @@ final class LiveShellTerminal: NSView, TerminalViewDelegate {
     private let client: LiveShellClient
     private var utf8 = UTF8Repair()
     private var joined = false
+    /// What is arriving is the session's past, replayed on joining: the
+    /// terminal's answers to questions in it were given long ago, and what it
+    /// copied then isn't for the clipboard now.
+    fileprivate var replaying = false
+    /// Inside `received`: what the terminal sends now is its answer to what it is fed, not typing.
+    private var feeding = false
     private var appliedTheme: ShellTheme??
     private static let fontSize: CGFloat = 12.5
     /// The columns and rows that fit this view at the full font size: what the session takes when typed into here.
@@ -691,7 +714,9 @@ final class LiveShellTerminal: NSView, TerminalViewDelegate {
     // MARK: From the session (on the main queue, in order)
 
     fileprivate func received(_ data: Data) {
+        feeding = true
         terminal.feed(byteArray: ArraySlice(utf8.repair(data)))
+        feeding = false
     }
 
     fileprivate func ended(_ status: Int32?) {
@@ -707,7 +732,7 @@ final class LiveShellTerminal: NSView, TerminalViewDelegate {
 
     nonisolated func send(source: TerminalView, data: ArraySlice<UInt8>) {
         MainActor.assumeIsolated {
-            guard joined else { return }
+            guard joined, !(feeding && replaying) else { return }
             shell?.typeHere(sessionID, Data(data), from: client)
         }
     }
@@ -720,6 +745,7 @@ final class LiveShellTerminal: NSView, TerminalViewDelegate {
     nonisolated func clipboardCopy(source: TerminalView, content: Data) {
         guard let text = String(data: content, encoding: .utf8) else { return }
         MainActor.assumeIsolated {
+            guard !replaying else { return }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         }
@@ -768,6 +794,19 @@ private final class LiveShellClient: ShellAttachment, @unchecked Sendable {
     }
 
     func shellDetached(session: String, generation: UInt64) {}
+
+    // On the main queue behind the output before them, so they bracket the replay as it is drawn.
+    func shellReplaying(session: String) {
+        DispatchQueue.main.async { [self] in
+            MainActor.assumeIsolated { owner?.replaying = true }
+        }
+    }
+
+    func shellReplayed(session: String) {
+        DispatchQueue.main.async { [self] in
+            MainActor.assumeIsolated { owner?.replaying = false }
+        }
+    }
 
     func shellResized(session: String, cols: Int, rows: Int) {
         DispatchQueue.main.async { [self] in
