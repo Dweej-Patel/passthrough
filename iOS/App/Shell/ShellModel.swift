@@ -817,19 +817,25 @@ final class ShellModel: ObservableObject {
     /// `title` is the Mac's own title for it.
     func rename(_ id: String, to name: String, title: String) {
         guard let mac = clientMacID ?? selectedMacID else { return }
-        sessionNames.rename(id, on: mac, to: name, title: title)
-        saveSessionNames()
-        // The Mac takes the name too, so it shows there and on other phones.
-        // One that can't (older, or the session has ended) leaves it here.
-        if !renameUnsupported, let client, sessions.contains(where: { $0.id == id && $0.running }) {
-            renamesAsked += 1
+        if hostKeepsName(of: id), let client {
+            // The host keeps the name, for itself and every other device, so
+            // none is kept here: one kept here would hide a later name from there.
+            sessionNames.rename(id, on: mac, to: "", title: title)
             client.rename(id, to: name)
+        } else {
+            sessionNames.rename(id, on: mac, to: name, title: title)
         }
+        saveSessionNames()
     }
 
-    /// Renames sent that the Mac hasn't shown or refused yet, and whether it refused one (an older Mac).
-    private var renamesAsked = 0
-    private var renameUnsupported = false
+    /// Whether a name given to this session now goes to the host, to show
+    /// there and on every other device: the host says it takes names
+    /// (`HostInfo.rename`; an older Mac and a PC don't), it is connected and
+    /// the session is running. Otherwise the name stays on this device.
+    func hostKeepsName(of id: String) -> Bool {
+        guard client != nil, reach == .ready, let mac = clientMacID, factsByMac[mac]?.rename == true else { return false }
+        return sessions.contains { $0.id == id && $0.running }
+    }
 
     /// Forgets names kept here that the Mac now shows itself.
     private func dropNamesTheMacShows(_ list: [ShellSessionInfo]) {
@@ -990,7 +996,6 @@ final class ShellModel: ObservableObject {
             timelineUnsupported = false
         case let .sessions(list):
             sessions = list
-            renamesAsked = 0
             dropNamesTheMacShows(list)
             let ids = Set(list.map(\.id))
             if let mac = clientMacID ?? selectedMacID {
@@ -1061,10 +1066,6 @@ final class ShellModel: ObservableObject {
             guard isPendingTranscript(session, ref: ref) else { return }
             pendingTranscripts[session]?.replay.add(data)
             if done { finishTranscript(session, pendingTranscripts[session]?.replay.chunks) }
-        case .failed(.badRequest, nil) where renamesAsked > 0 && !timelineLoading:
-            // An older Mac doesn't know `rename`: the name stays on this phone.
-            renamesAsked = 0
-            renameUnsupported = true
         case .failed(.badRequest, nil) where timelineLoading:
             timelineLoading = false
             timelineUnsupported = true
@@ -1081,8 +1082,6 @@ final class ShellModel: ObservableObject {
         case let .disconnected(error):
             let dropped = reach == .ready
             client = nil
-            renamesAsked = 0
-            renameUnsupported = false   // the Mac may be newer when it's back
             reattachIfRefused = false
             path = nil
             pendingControls = [:]

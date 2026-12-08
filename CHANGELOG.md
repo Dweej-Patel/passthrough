@@ -182,9 +182,12 @@ these steps as written and check each one before building.
   computers and the shell's entry in Shell History all show the name, and
   clearing it brings back the title. The rename prompt opens with the name
   selected, and offers the last command typed in the shell as a name
-  (*Use "yarn dev"*). With an older Mac the name stays on the phone, as
-  before. Protocol: a `rename` message and `lastLine` in a session's entry
-  (`protocol/README.md`).
+  (*Use "yarn dev"*). With an older Mac or a PC the name stays on the
+  phone, as before, and the prompt says which it will be. A line typed at a
+  password prompt is never a shell's title or its last command, even when
+  the output after it happens to hold the same text. Protocol: a `rename`
+  message, `rename` in `host` for a host that takes it, and `lastLine` in a
+  session's entry (`protocol/README.md`).
 * **Mac: Sharp Text for a PC's screen.** The PC Screen window asked Windows
   for a desktop the size of the window in points, so on a Retina display each
   Windows pixel was stretched over four and text looked soft next to Windows

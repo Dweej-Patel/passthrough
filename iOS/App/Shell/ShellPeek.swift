@@ -149,7 +149,10 @@ private struct ShellRenamePrompt: ViewModifier {
                     Button("Use \u{201C}\(Self.shortened(last))\u{201D}") { shell.rename(session.id, to: last, title: session.title) }
                 }
             } message: { session in
-                Text("Shows here and on \(shell.selectedMacName). Clear it to go back to the name it had.")
+                // Only a host that takes names shows it too (an older Mac, a PC and an ended session don't).
+                Text(shell.hostKeepsName(of: session.id)
+                     ? "Shows here and on \(shell.selectedMacName). Clear it to go back to the name it had."
+                     : "Only this \(ThisDevice.name) shows this name. Clear it to go back to \u{201C}\(session.title)\u{201D}.")
             }
     }
 
