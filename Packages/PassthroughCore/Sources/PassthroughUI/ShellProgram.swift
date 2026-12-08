@@ -5,6 +5,15 @@ public struct ShellProgram: Equatable {
     public var symbol: String
     public var color: Color
 
+    /// The system's grey, which follows dark mode and Increase Contrast.
+    private static var systemGray: Color {
+        #if os(macOS)
+        Color(nsColor: .systemGray)
+        #else
+        Color(uiColor: .systemGray)
+        #endif
+    }
+
     public static func of(title: String) -> ShellProgram {
         let word = title.split(separator: " ").first.map { ($0 as NSString).lastPathComponent.lowercased() } ?? ""
         switch word {
@@ -27,7 +36,7 @@ public struct ShellProgram: Equatable {
         case "tmux", "zellij", "screen":
             return ShellProgram(symbol: "rectangle.split.2x1.fill", color: .purple)
         default:
-            return ShellProgram(symbol: "terminal.fill", color: .gray)
+            return ShellProgram(symbol: "terminal.fill", color: systemGray)
         }
     }
 }

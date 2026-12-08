@@ -70,6 +70,9 @@ final class ShellPlaceTests: XCTestCase {
     }
 
     func testTheShellsOwnProcessHasAPlace() {
-        XCTAssertEqual(ShellPlace.of(processID: getpid())?.directory, FileManager.default.currentDirectoryPath)
+        // The process's folder comes with symlinks resolved (/tmp is /private/tmp).
+        let directory = ShellPlace.of(processID: getpid())?.directory
+        XCTAssertEqual(directory.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path },
+                       URL(fileURLWithPath: FileManager.default.currentDirectoryPath).resolvingSymlinksInPath().path)
     }
 }

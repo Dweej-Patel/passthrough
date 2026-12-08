@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import Darwin
 import PassthroughCore
@@ -66,3 +67,4 @@ extension ShellPlace {
         return path.isEmpty ? nil : path
     }
 }
+#endif

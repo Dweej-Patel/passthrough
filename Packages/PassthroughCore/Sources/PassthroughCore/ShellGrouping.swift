@@ -20,7 +20,14 @@ public enum ShellGrouping {
     /// projects by their latest session, and the idle ones. The sessions whose
     /// place isn't known come after the projects. A session someone is being
     /// asked in is never idle.
+    ///
+    /// A host that says where none of its shells are (an older Mac, a PC)
+    /// gets its list as it always was: one group with no heading, in the
+    /// host's order, and nothing set apart as idle.
     public static func layout(_ sessions: [ShellSessionInfo], now: Double) -> (projects: [ShellProjectGroup], idle: [ShellSessionInfo]) {
+        guard sessions.contains(where: { $0.place != nil }) else {
+            return (sessions.isEmpty ? [] : [ShellProjectGroup(id: "", project: nil, sessions: sessions)], [])
+        }
         var projects: [ShellProjectGroup] = []
         var unplaced: [ShellSessionInfo] = []
         var idle: [ShellSessionInfo] = []

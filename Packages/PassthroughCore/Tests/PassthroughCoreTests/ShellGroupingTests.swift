@@ -29,6 +29,15 @@ final class ShellGroupingTests: XCTestCase {
         XCTAssertNil(layout.projects[0].project)
     }
 
+    /// With no places at all the list is as it always was: the host's order, nothing set apart.
+    func testAnOlderHostsListKeepsItsOrderAndHasNoIdleSection() {
+        let layout = ShellGrouping.layout([session("a", quietFor: 50), session("b", quietFor: ShellGrouping.idleAfter * 3),
+                                           session("c", quietFor: 10)], now: now)
+        XCTAssertEqual(layout.projects.first?.sessions.map(\.id), ["a", "b", "c"])
+        XCTAssertTrue(layout.idle.isEmpty)
+        XCTAssertTrue(ShellGrouping.layout([], now: now).projects.isEmpty)
+    }
+
     func testASessionQuietForADayIsIdleUnlessItIsAskingSomething() {
         let day = ShellGrouping.idleAfter
         let layout = ShellGrouping.layout([session("old", in: "/x/app", quietFor: day), session("asks", in: "/x/app", quietFor: day * 2, waiting: "Go on?"),

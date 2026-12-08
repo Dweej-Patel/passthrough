@@ -182,6 +182,11 @@ public final class ShellSessionManager: @unchecked Sendable {
         /// Where its shell is, as `readPlaces` last found it; an ended
         /// session keeps the place it ended in.
         var place: ShellPlace?
+        /// A reading of its place is under way (`readPlaces`).
+        var readingPlace = false
+        /// `outputCount` when its place was last read: a shell that has printed
+        /// nothing since (no prompt, so no `cd`) is where it was.
+        var placeReadAt = -1
 
         /// The question it waits on: what the program says when it reports
         /// its status (nothing while it isn't blocked), else what its screen
@@ -347,19 +352,19 @@ public final class ShellSessionManager: @unchecked Sendable {
 
     // MARK: Where each shell is
 
-    /// Where the running shells are is read on a queue of its own: reading a
+    /// Where the running shells are is read away from `queue`: reading a
     /// folder on a disk that is asleep, or a network share that has gone, can
-    /// wait a long time, and nothing else (input, output, the list) may wait
-    /// with it. One reading at a time, every few seconds while a session runs;
-    /// a reading still waiting is left to finish, and the next comes after it.
-    private let placesQueue = DispatchQueue(label: "passthrough.shell.places", qos: .utility)
-    private var readingPlaces = false    // queue-confined
-    private var placesScheduled = false  // queue-confined
+    /// wait a long time, and nothing else (input, output, the list, the other
+    /// shells' places) may wait with it. Each shell is read on its own, at
+    /// most one reading at a time, and only when it has printed something
+    /// since the last (a `cd` or a `git switch` ends with a prompt), so a shell
+    /// left alone is not read again and its disk is left alone too.
     static let placeInterval: TimeInterval = 3
+    private var placesScheduled = false  // queue-confined
 
-    /// On `queue`: reads the places after `delay`, unless a reading is already due.
+    /// On `queue`: looks for shells to read again after `delay`, unless a look is already due.
     private func schedulePlaces(after delay: TimeInterval = 0) {
-        guard !placesScheduled, !readingPlaces else { return }
+        guard !placesScheduled else { return }
         placesScheduled = true
         queue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
@@ -368,28 +373,28 @@ public final class ShellSessionManager: @unchecked Sendable {
         }
     }
 
-    /// On `queue`: hands the running shells' processes to `placesQueue`, and
-    /// takes back where each is; a session whose place changed is listed again.
+    /// On `queue`: starts a reading for each running shell that printed since
+    /// its last one and has none under way, and looks again in a few seconds
+    /// while any shell runs (the next `open` starts the looking again).
     private func readPlaces() {
-        let running = table.values.filter(\.running).map { ($0.id, $0.process.pid) }
-        // None running: the next `open` starts the readings again.
-        guard !running.isEmpty, !readingPlaces else { return }
-        readingPlaces = true
-        placesQueue.async { [weak self] in
-            let found = running.map { (id: $0.0, place: ShellPlace.of(processID: $0.1)) }
-            self?.queue.async { [weak self] in
-                guard let self else { return }
-                readingPlaces = false
-                var changed = false
-                for (id, place) in found {
-                    guard let place, let session = table[id], session.running, session.place != place else { continue }
+        let running = table.values.filter(\.running)
+        guard !running.isEmpty else { return }
+        for session in running where !session.readingPlace && session.placeReadAt != session.outputCount {
+            session.readingPlace = true
+            session.placeReadAt = session.outputCount
+            let id = session.id, pid = session.process.pid
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let place = ShellPlace.of(processID: pid)
+                self?.queue.async { [weak self] in
+                    guard let self, let session = table[id] else { return }
+                    session.readingPlace = false
+                    guard let place, session.running, session.place != place else { return }
                     session.place = place
-                    changed = true
+                    notifyChange()
                 }
-                if changed { notifyChange() }
-                schedulePlaces(after: Self.placeInterval)
             }
         }
+        schedulePlaces(after: Self.placeInterval)
     }
 
     /// Replays the scrollback to `client`, then streams live output to it. A client

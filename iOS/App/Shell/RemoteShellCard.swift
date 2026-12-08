@@ -208,9 +208,11 @@ struct RemoteShellCard: View {
         }
     }
 
-    /// Ends the running ones and takes the finished ones off the list.
+    /// Ends the running ones and takes the finished ones off the list: only
+    /// those still idle now, since one may have printed while the question was up.
     private func clear(_ ids: [String]) {
-        for session in shell.visibleSessions where ids.contains(session.id) {
+        let stillIdle = Set(ShellGrouping.layout(shell.visibleSessions, now: Date().timeIntervalSince1970).idle.map(\.id))
+        for session in shell.visibleSessions where ids.contains(session.id) && stillIdle.contains(session.id) {
             if session.running { shell.close(session.id) } else { shell.remove(session.id) }
         }
     }
@@ -252,7 +254,9 @@ struct RemoteShellCard: View {
                     tile(session)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(shell.title(of: session)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        // One line: a long branch name gives way in its middle.
                         statusLine(session, now: now).font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 0)
                 }

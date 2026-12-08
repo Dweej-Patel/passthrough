@@ -14,10 +14,11 @@ rebuild** notes first. The Mac and phone apps update together.
   most recently active first, with the branch beside each and a picture of
   what it runs. Shells with no output for over a day are listed apart, with
   one button that ends them all. The Mac tells the phone where each shell is
-  (`place` in the session list, `protocol/README.md`), reading it every few
-  seconds on its own, so a shell in a folder on a sleeping disk or a lost
-  network share can't hold anything up; with an older Mac, or a PC, the list
-  is as before.
+  (`place` in the session list, `protocol/README.md`). It reads each shell
+  on its own, away from everything else, and again only after the shell has
+  printed something, so a shell in a folder on a sleeping disk or a lost
+  network share holds up nothing but its own place, and a shell left alone
+  isn't read at all. With an older Mac, or a PC, the list is as before.
 
 ## 1.3.0
 
