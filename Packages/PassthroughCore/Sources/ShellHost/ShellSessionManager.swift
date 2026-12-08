@@ -193,6 +193,9 @@ public final class ShellSessionManager: @unchecked Sendable {
     private static let titleLimit = 60
     /// How much output after a typed line's return may still carry its echo.
     private static let echoWindow = 2048
+    /// The most output looked through for a typed line's echo: a line editor
+    /// that redraws the line at every key prints far less than this.
+    private static let echoScan = 64 * 1024
     private static let typedLimit = 512
     private static let closeTimeout: TimeInterval = 5
     /// How long `redraw` leaves the terminal shorter: long enough for the
@@ -441,11 +444,13 @@ public final class ShellSessionManager: @unchecked Sendable {
                 }
             }
             guard !data.isEmpty else { return }
+            // Asked before the write: the program puts echo back once it has read the line.
+            let hidden = !typed.isEmpty && session.process.hidesTyping
             session.process.write(data)
             // A terminal's answers alone: nobody typed, so nothing was answered either.
             guard !typed.isEmpty else { return }
             markResultSeen(session)
-            learnTitle(from: typed, session: session)
+            learnTitle(from: typed, session: session, hidden: hidden)
             // Someone answered: it isn't waiting any more, and only what
             // comes next can ask again.
             session.tail.removeAll(keepingCapacity: true)
@@ -509,8 +514,9 @@ public final class ShellSessionManager: @unchecked Sendable {
     public func rename(_ id: String, to name: String) {
         queue.async { [self] in
             guard let session = table[id], session.running else { return }
+            // The prompts come filled in with the title: saving one as it came names nothing.
             let cleaned = ShellSessionNames.cleaned(name)
-            let given = cleaned.isEmpty ? nil : cleaned
+            let given = cleaned.isEmpty || cleaned == session.title ? nil : cleaned
             guard given != session.givenName else { return }
             session.givenName = given
             session.writer.setTitle(session.shownTitle)
@@ -807,8 +813,18 @@ public final class ShellSessionManager: @unchecked Sendable {
     /// one the last line, so a line typed at a no-echo prompt (a password)
     /// is never either. Only printable
     /// input counts; escape sequences (arrow keys…) are skipped whole, and
-    /// ctrl-C or ctrl-U start the line over.
-    private func learnTitle(from data: Data, session: Session) {
+    /// ctrl-C or ctrl-U start the line over. Nothing typed while the terminal
+    /// hides typing (`hidden`: a password prompt) is kept at all, since the
+    /// output after a password can hold it by chance (a host or user name).
+    /// Nor are keys pressed in a full-screen program (a pager, an editor):
+    /// they aren't a line, and would be stuck to the front of the next one.
+    private func learnTitle(from data: Data, session: Session, hidden: Bool = false) {
+        if hidden || session.scrollback.modes.isAlternateScreen {
+            session.typed = Data()
+            session.lineStart = nil
+            session.inputEscape = .none
+            return
+        }
         for byte in data {
             switch session.inputEscape {
             case .escape:
@@ -854,7 +870,9 @@ public final class ShellSessionManager: @unchecked Sendable {
     /// aside); drops it once its echo window has passed.
     private func adoptEchoedTitle(_ session: Session) {
         guard let pending = session.pendingTitle else { return }
-        let since = min(session.outputCount - pending.from, RemoteShell.scrollbackBytes)
+        // A line's echo is what was printed while it was typed, and a little
+        // after: looking further back only costs time, on every output.
+        let since = min(session.outputCount - pending.from, Self.echoScan)
         if Self.echoShows(pending.text, in: session.scrollback.contents.suffix(since)) {
             session.pendingTitle = nil
             let changed = !session.titleKnown || session.lastLine != pending.text
