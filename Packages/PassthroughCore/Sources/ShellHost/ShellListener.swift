@@ -1559,6 +1559,8 @@ final class ShellConnection: ShellAttachment, @unchecked Sendable {
     private func attach(_ id: String, cols: Int, rows: Int) -> Bool {
         if attached != id { manager.detach(client: self) }
         attached = id
+        // Attaching is showing it: a phone says `viewing` first, but one that doesn't isn't left away.
+        away.set(false)
         do {
             generation = try manager.attach(id, client: self, cols: cols, rows: rows)
             return true

@@ -27,7 +27,8 @@ rebuild** notes first. The Mac and phone apps update together.
   kept the phone's size after the phone went back to its list: the Shells
   window showed it at iPhone width until typed into, and went back to it on
   switching shells. Now a phone that isn't showing a shell no longer sets
-  its size; opening the shell on the phone again takes the phone's size back.
+  its size: the shell keeps its size, and the Shells window draws it at its
+  own. Opening the shell on the phone again takes the phone's size back.
 
 ## 1.3.0
 

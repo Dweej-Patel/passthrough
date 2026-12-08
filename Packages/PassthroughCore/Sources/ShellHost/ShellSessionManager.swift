@@ -498,29 +498,25 @@ public final class ShellSessionManager: @unchecked Sendable {
 
     /// `client` (a phone) has its terminal on screen now: a result waiting
     /// in what it shows is seen.
-    ///
-    /// A phone back at a session it stayed attached to takes the terminal's
-    /// size back, as attaching does, so it isn't shown a Mac window's lines.
+    /// (Its size comes back with its attach: a phone attaches each time it
+    /// shows a session, after saying it is looking.)
     public func lookedAt(client: ShellAttachment) {
         queue.async { [self] in
             for session in table.values where session.attachment === client || session.viewers.contains(where: { $0.client === client }) {
                 markResultSeen(session)
-                if session.running, session.attachment === client, session.active != ObjectIdentifier(client),
-                   let size = session.attachmentSize {
-                    session.active = ObjectIdentifier(client)
-                    if size != session.size { resize(session, to: size) }
-                }
             }
         }
     }
 
     /// `client` (a phone) no longer shows the session it stays attached to
-    /// (`isAway`): the terminal follows whoever else is there, or no one,
-    /// keeping its size.
+    /// (`isAway`): the terminal follows no one and keeps its size, until
+    /// someone types or attaches, or a Mac window shows it (`attach`). Not
+    /// handed to a Mac terminal window here: nobody may be at it, and each
+    /// trip to the phone's list would redraw the session twice.
     public func lookedAway(client: ShellAttachment) {
         queue.async { [self] in
             for session in table.values where session.active == ObjectIdentifier(client) {
-                followNext(session)
+                session.active = nil
             }
         }
     }

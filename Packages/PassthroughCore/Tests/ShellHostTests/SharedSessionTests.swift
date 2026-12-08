@@ -107,7 +107,7 @@ final class SharedSessionTests: XCTestCase {
 
     /// A phone that went back to its list stays attached to the session, but
     /// the Shells window showing it draws it at its own size, keeps that size
-    /// when it moves on, and the phone takes its own back when it returns.
+    /// when it moves on, and the phone takes its own back when it shows it again.
     func testAPhoneThatLooksAwayLeavesTheSizeToTheMacsWindow() throws {
         let id = try manager.open(phoneLabel: "Pixel", cols: 40, rows: 20)
         let phone = Client(), view = Client()
@@ -118,13 +118,60 @@ final class SharedSessionTests: XCTestCase {
         wait("the window's size, untyped") { view.sizes.last == "120x40" }
         manager.resize(id, cols: 40, rows: 22, from: phone)
         manager.detach(client: view)
-        Thread.sleep(forTimeInterval: 0.2)
         let again = Client()
         try manager.attach(id, client: again, cols: 130, rows: 45, shared: true, watching: true)
         wait("the next look takes its size too") { again.sizes.last == "130x45" }
+        XCTAssertFalse(again.sizes.contains("40x22"), "the phone's resize while away isn't applied")
+        // As the phone does: says it is looking, then attaches.
         phone.isAway = false
         manager.lookedAt(client: phone)
+        try manager.attach(id, client: phone, cols: 40, rows: 22)
         wait("the phone takes its own size back") { again.sizes.last == "40x22" }
+    }
+
+    /// The phone leaving one session for another (looking, then attaching to
+    /// the other) leaves the first at the Mac window's size.
+    func testAPhoneOpeningAnotherSessionLeavesTheFirstAtTheWindowsSize() throws {
+        let first = try manager.open(phoneLabel: "Pixel", cols: 40, rows: 20)
+        let second = try manager.open(phoneLabel: "Pixel", cols: 40, rows: 20)
+        let phone = Client(), view = Client()
+        try manager.attach(first, client: phone, cols: 40, rows: 20)
+        phone.isAway = true
+        manager.lookedAway(client: phone)
+        try manager.attach(first, client: view, cols: 120, rows: 40, shared: true, watching: true)
+        wait("the window's size") { view.sizes.last == "120x40" }
+        phone.isAway = false
+        manager.lookedAt(client: phone)
+        manager.detach(client: phone)
+        try manager.attach(second, client: phone, cols: 40, rows: 20)
+        manager.input(first, Data("stty size\n".utf8), from: nil)
+        wait("still the window's size") { view.text.contains("40 120") }
+        XCTAssertEqual(view.sizes.last, "120x40")
+    }
+
+    /// Going back to the list leaves the session's size alone, even with a
+    /// Mac terminal window showing it: nobody may be at that window.
+    func testAPhoneLookingAwayDoesNotHandTheSizeToAMacTerminal() throws {
+        let id = try manager.open(phoneLabel: "This Mac", cols: 200, rows: 50, origin: .mac)
+        let mac = Client(), phone = Client()
+        try manager.attach(id, client: mac, cols: 200, rows: 50, shared: true)
+        try manager.attach(id, client: phone, cols: 40, rows: 20)
+        wait("the phone's size") { mac.sizes.last == "40x20" }
+        phone.isAway = true
+        manager.lookedAway(client: phone)
+        manager.input(id, Data("stty size\n".utf8), from: nil)
+        wait("still the phone's size") { mac.text.contains("20 40") }
+        XCTAssertEqual(mac.sizes.last, "40x20")
+    }
+
+    /// A session nobody follows (its phone went away) takes the window's size when shown.
+    func testAWatchingViewTakesTheSizeOfASessionNobodyFollows() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 40, rows: 20)
+        let phone = Client(), view = Client()
+        try manager.attach(id, client: phone, cols: 40, rows: 20)
+        manager.detach(client: phone)
+        try manager.attach(id, client: view, cols: 120, rows: 40, shared: true, watching: true)
+        wait("the window's size") { view.sizes.last == "120x40" }
     }
 
     /// With the phone still showing the session, its size stands until the window is typed into.
