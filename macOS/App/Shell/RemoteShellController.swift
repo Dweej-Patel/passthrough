@@ -730,7 +730,8 @@ final class RemoteShellController: ObservableObject {
     func attachHere(_ id: String, client: ShellAttachment, cols: Int, rows: Int) -> Bool {
         guard let manager else { return false }
         do {
-            try manager.attach(id, client: client, cols: cols, rows: rows, shared: true)
+            // Watching: looking at a shell in the window changes nothing in it until it is typed into.
+            try manager.attach(id, client: client, cols: cols, rows: rows, shared: true, watching: true)
             return true
         } catch {
             return false

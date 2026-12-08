@@ -88,6 +88,9 @@ public final class ShellSessionManager: @unchecked Sendable {
     private struct Viewer {
         let client: ShellAttachment
         var size: Size
+        /// A view that draws the session at whatever size it has (`attach`'s
+        /// `watching`): its own size counts only once it is typed into.
+        var watching = false
     }
 
     private struct Size: Equatable {
@@ -271,7 +274,8 @@ public final class ShellSessionManager: @unchecked Sendable {
     public var details: [ShellSessionDetail] {
         queue.sync {
             order.compactMap { table[$0] }.map {
-                ShellSessionDetail(info: themed($0.info), origin: $0.origin, phoneAttached: $0.attachment != nil, macViewers: $0.viewers.count,
+                ShellSessionDetail(info: themed($0.info), origin: $0.origin, phoneAttached: $0.attachment != nil,
+                                   macViewers: $0.viewers.filter { !$0.watching }.count,
                                    openedBy: $0.openedBy, processID: $0.running ? $0.process.pid : nil)
             }
         }
@@ -345,8 +349,14 @@ public final class ShellSessionManager: @unchecked Sendable {
     /// `shared` is a terminal on the Mac: it is added beside the attachment,
     /// takes nothing over and is never taken over (`detach` removes it).
     /// Either way the terminal takes this client's size, until someone else types.
+    ///
+    /// `watching` is a shared view that can draw the session at any size (the
+    /// Shells window): looking at a session changes nothing in it, so it takes
+    /// this client's size only once it is typed into, and until then the
+    /// client isn't counted as a terminal window showing it.
     @discardableResult
-    public func attach(_ id: String, client: ShellAttachment, cols: Int, rows: Int, shared: Bool = false) throws -> UInt64 {
+    public func attach(_ id: String, client: ShellAttachment, cols: Int, rows: Int, shared: Bool = false,
+                       watching: Bool = false) throws -> UInt64 {
         try queue.sync {
             guard let session = table[id] else { throw ShellError.noSuchSession }
             lastGeneration += 1
@@ -359,7 +369,7 @@ public final class ShellSessionManager: @unchecked Sendable {
             // A Mac window joining a session someone else is using leaves its
             // size alone until someone types in the window: resizing redraws
             // the prompt, which can wipe the lines the window is about to be shown.
-            let joins = shared && session.active != nil && session.active != ObjectIdentifier(client)
+            let joins = shared && (watching || (session.active != nil && session.active != ObjectIdentifier(client)))
             let sizeBefore = session.size
             if session.running, !joins {
                 session.active = ObjectIdentifier(client)
@@ -388,7 +398,7 @@ public final class ShellSessionManager: @unchecked Sendable {
             if session.running, client.isLooking { markResultSeen(session) }
             if session.running, shared {
                 session.viewers.removeAll { $0.client === client }
-                session.viewers.append(Viewer(client: client, size: size))
+                session.viewers.append(Viewer(client: client, size: size, watching: shared && watching))
                 notifyViewers()
             } else if session.running {
                 session.attachment = client
@@ -482,7 +492,9 @@ public final class ShellSessionManager: @unchecked Sendable {
             if let client {
                 if session.attachment === client { session.attachmentSize = size }
                 if let index = session.viewers.firstIndex(where: { $0.client === client }) { session.viewers[index].size = size }
-                guard session.active == nil || session.active == ObjectIdentifier(client) else { return }
+                // Followed by nobody, the session takes a terminal's size, but not a view's that only watches it.
+                let watches = session.viewers.contains { $0.client === client && $0.watching }
+                guard session.active == ObjectIdentifier(client) || (session.active == nil && !watches) else { return }
             }
             resize(session, to: size)
         }
@@ -604,7 +616,7 @@ public final class ShellSessionManager: @unchecked Sendable {
         let next: (ShellAttachment, Size)?
         if let attachment = session.attachment, let size = session.attachmentSize {
             next = (attachment, size)
-        } else if let viewer = session.viewers.last {
+        } else if let viewer = session.viewers.last(where: { !$0.watching }) {
             next = (viewer.client, viewer.size)
         } else {
             next = nil

@@ -170,9 +170,11 @@ these steps as written and check each one before building.
     and end them together, or use *Clean Up* to end the ones untouched for a
     day, 3 days or a week, or all of them. The question is answered with
     Return (Esc cancels, Tab moves between the two buttons).
-  - A shell that is also open in a wider terminal window is drawn at that
-    window's size, in smaller text, so its lines wrap where the program put
-    them; typed into here, it takes this window's size.
+  - A shell is drawn at the size it has (a wider terminal window's, a
+    phone's), in smaller text when it has to be, so its lines wrap where the
+    program put them; typed into here, it takes this window's size. Looking
+    at a shell changes nothing in it, so one left alone stays in the idle
+    list.
   - While the window is open Passthrough is in the Dock and the app switcher,
     its Dock icon counts the shells that need you, and a *Shell* menu has
     ⌘1–9 to jump to a shell, ⇧⌘[ and ⇧⌘] for the previous and next, Rename,
