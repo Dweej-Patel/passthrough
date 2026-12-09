@@ -27,6 +27,8 @@ The phones aren't part of a release yet. The iPhone app needs TestFlight or the 
 
 Versions are digits and dots (`1.2.3`). The Mac shows it as its version, with the workflow's run number as its build number. Windows shows it in *Installed apps*. Running the workflow again for the same tag replaces that draft's files and checksums in its notes; it must run on the tag's own commit (a tag that already names another commit is refused), and a published release is never changed.
 
+**The Windows job fails at "Restore (locked to packages.lock.json)" with NU1004 for `Microsoft.NET.ILLink.Tasks`:** a new .NET SDK came out, usually with the runtime's monthly security fixes, and the Windows build (which carries its own runtime) asks for that runtime's ILLink. Don't pin the old SDK, which would ship the old runtime: raise `global.json` to the new SDK and update that package's version and `contentHash` in `windows/src/Passthrough.Service` and `windows/src/Passthrough.Term`'s `packages.lock.json` (a restore on the PC with the new SDK rewrites them).
+
 ## One-time setup
 
 The Windows installer builds with nothing set up. The Mac download needs Developer ID signing. Without it, the workflow leaves the Mac out, adds a warning, and still makes the Windows draft.

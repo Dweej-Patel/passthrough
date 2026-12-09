@@ -16,6 +16,16 @@ rebuild** notes first. The Mac and phone apps update together.
   its fans spun for as long as the phone was connected. Now it runs `nettop`
   for a single sample every two seconds, about 40–50 ms of processor time
   each. The list updates as often as before and counts the same way.
+* **Windows: the .NET runtime's December security fixes.** The Windows
+  build carries its own .NET runtime; it now has 10.0.16 (December 8, 2026,
+  23 CVEs fixed) instead of 10.0.15. The build needs the .NET 10 SDK 10.0.405
+  or later (`global.json`).
+
+### Before you rebuild
+
+* **Windows:** install the .NET 10 SDK 10.0.405 or later (`winget upgrade
+  Microsoft.DotNet.SDK.10`, or `scripts/windows.ps1 deps` on a PC without
+  one).
 
 ## 1.4.0
 

@@ -39,7 +39,7 @@ windows/
 
 You build Passthrough yourself, and builds aren't signed. `scripts/windows.ps1 deps` installs what building needs, and `scripts/windows.ps1 build` builds (see [the next section](#install-update-and-remove-one-command)). By hand, install:
 
-- the .NET 10 SDK (`global.json` takes 10.0.100 or any later 10.0 feature band);
+- the .NET 10 SDK, 10.0.405 or later (`global.json`): the build carries its own .NET runtime, and 10.0.405 brings the runtime's security fixes of December 2026;
 - Rust through rustup (https://rustup.rs), which needs the MSVC build tools from Visual Studio's C++ workload.
 
 Then, from the repo root in PowerShell:
