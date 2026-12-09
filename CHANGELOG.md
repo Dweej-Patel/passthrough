@@ -5,6 +5,18 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
+## Unreleased
+
+### Fixed
+
+* **Mac: the top apps list no longer keeps a processor core busy.** While
+  connected, the list kept one `nettop` running, and a running nettop uses
+  more than a whole core whatever its sample interval (about 1.3 cores,
+  measured on macOS 27.2 with ~1,000 sockets open), so the Mac ran hot and
+  its fans spun for as long as the phone was connected. Now it runs `nettop`
+  for a single sample every two seconds, about 40–50 ms of processor time
+  each. The list updates as often as before and counts the same way.
+
 ## 1.4.0
 
 ### Added

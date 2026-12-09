@@ -3,10 +3,10 @@ import Darwin
 import PassthroughCore
 import PhoneTransport
 
-/// Per-app usage for the current session: runs `nettop` in bounded batches
-/// (an unbounded `-L 0` run ignores `-s` and spins a core) and tallies each
-/// app's growth on the tunnel's interface. See AppUsage.swift for what can
-/// and cannot be attributed.
+/// Per-app usage for the current session: runs a one-sample `nettop` every
+/// two seconds (a nettop left running costs over a core, see `NettopCommand`)
+/// and tallies each app's growth on the tunnel's interface. See AppUsage.swift
+/// for what can and cannot be attributed.
 @MainActor
 final class NettopSampler: ObservableObject {
     @Published private(set) var top: [AppUsageEntry] = []
@@ -81,6 +81,10 @@ private final class NettopEngine: @unchecked Sendable {
     private var batch = 0
     /// The last batch whose end was handled (by end of file or the fallback).
     private var endedBatch = 0
+    /// The running batch printed a sample header.
+    private var printedSample = false
+    /// The session's first run, which takes the baseline (`NettopCommand.firstRunSamples`).
+    private var firstRun = true
     private var session = Date.distantPast
     private var policy = BatchRestartPolicy()
     private var lastPublish = Date.distantPast
@@ -92,6 +96,7 @@ private final class NettopEngine: @unchecked Sendable {
             resolver.reset()
             tally = AppUsageTally(tracked: tracked, resolver: resolver)
             policy = BatchRestartPolicy()
+            firstRun = true
             launch(generation)
         }
     }
@@ -119,9 +124,10 @@ private final class NettopEngine: @unchecked Sendable {
         let thisBatch = batch
         parser = NettopParser()
         pending = Data()
+        printedSample = false
         let process = Process()
         process.executableURL = URL(fileURLWithPath: NettopCommand.path)
-        process.arguments = NettopCommand.arguments()
+        process.arguments = NettopCommand.arguments(samples: firstRun ? NettopCommand.firstRunSamples : 1)
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
@@ -133,22 +139,38 @@ private final class NettopEngine: @unchecked Sendable {
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
-                self?.queue.async { self?.batchEnded(gen, thisBatch, ran: Date().timeIntervalSince(started)) }
+                self?.queue.async { self?.batchEnded(gen, thisBatch, ran: Date().timeIntervalSince(started), atEndOfFile: true) }
                 return
             }
             self?.queue.async { self?.consume(data, gen, thisBatch) }
         }
         // Fallback in case end of file never arrives; a no-op once it has.
+        // It lets the pipe go too: its handler would otherwise hold it open.
+        let reading = pipe.fileHandleForReading
         process.terminationHandler = { [weak self] _ in
-            self?.queue.asyncAfter(deadline: .now() + 2) { self?.batchEnded(gen, thisBatch, ran: Date().timeIntervalSince(started)) }
+            self?.queue.asyncAfter(deadline: .now() + 2) {
+                guard let self, thisBatch != self.endedBatch else { return }
+                reading.readabilityHandler = nil
+                self.batchEnded(gen, thisBatch, ran: Date().timeIntervalSince(started), atEndOfFile: false)
+            }
         }
         do {
             try process.run()
             self.process = process
         } catch {
-            pipe.fileHandleForReading.readabilityHandler = nil
-            ptLog(.warning, "Per-app usage unavailable: couldn't run nettop (\(error.localizedDescription))")
-            onUnavailable?(session)
+            reading.readabilityHandler = nil
+            // A launch can fail for a moment (processes or files running
+            // short): counted as a run with no sample, so it is tried again.
+            ptLog(.warning, "Per-app usage: couldn't run nettop (\(error.localizedDescription))")
+            endedBatch = thisBatch
+            relaunchOrGiveUp(gen, ran: 0)
+            return
+        }
+        // A run that hangs is stopped; the fallback above then ends it.
+        queue.asyncAfter(deadline: .now() + NettopCommand.runLimit) { [weak self] in
+            guard let self, gen == self.generation, thisBatch == self.batch, thisBatch != self.endedBatch, process.isRunning else { return }
+            ptLog(.warning, "Per-app usage: nettop ran too long, stopping it")
+            process.terminate()
         }
     }
 
@@ -165,8 +187,8 @@ private final class NettopEngine: @unchecked Sendable {
     private func feed(_ line: String) {
         switch parser.parse(line) {
         case .header:
+            printedSample = true
             tally?.beginSample()
-            publishIfDue()
         case .connection(let record):
             tally?.add(record)
         case .process, .skipped:
@@ -180,19 +202,26 @@ private final class NettopEngine: @unchecked Sendable {
         onUpdate?(session, tally.top(5), tally.attributed)
     }
 
-    private func batchEnded(_ gen: Int, _ thisBatch: Int, ran: TimeInterval) {
+    private func batchEnded(_ gen: Int, _ thisBatch: Int, ran: TimeInterval, atEndOfFile: Bool) {
         guard gen == generation, thisBatch == batch, thisBatch != endedBatch else { return }
         endedBatch = thisBatch
         process = nil
         if !pending.isEmpty { feed(String(decoding: pending, as: UTF8.self)) }
         pending = Data()
-        tally?.endBatch()
+        tally?.endBatch(complete: printedSample && atEndOfFile)
+        if printedSample { firstRun = false }
         lastPublish = .distantPast
         publishIfDue()
-        if policy.shouldRelaunch(afterRunOf: ran) {
-            launch(gen)
+        relaunchOrGiveUp(gen, ran: ran)
+    }
+
+    /// The next run, `NettopCommand.runEvery` after this one started, unless
+    /// runs keep printing no sample.
+    private func relaunchOrGiveUp(_ gen: Int, ran: TimeInterval) {
+        if policy.shouldRelaunch(afterSample: printedSample) {
+            queue.asyncAfter(deadline: .now() + max(0, NettopCommand.runEvery - ran)) { [weak self] in self?.launch(gen) }
         } else {
-            ptLog(.warning, "Per-app usage stopped: nettop keeps exiting straight away")
+            ptLog(.warning, "Per-app usage stopped: nettop keeps printing no sample")
             onUnavailable?(session)
         }
     }
