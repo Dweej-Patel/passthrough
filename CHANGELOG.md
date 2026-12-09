@@ -5,7 +5,7 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
-## Unreleased
+## 1.4.1
 
 ### Fixed
 
