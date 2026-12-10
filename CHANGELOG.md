@@ -5,6 +5,28 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
+## Unreleased
+
+### Added
+
+* **Mac: system shortcuts go to the computer you're viewing.** While another
+  Mac's or a PC's screen window is in front with the picture taking the keyboard,
+  ⌃← and ⌃→ switch that computer's desktops instead of this Mac's, and ⌃↑,
+  ⌘Space and ⌘Tab go there too, as Windows App and virtual machines do. Before,
+  this Mac took them for itself and only a macro could send them. Click outside
+  the window to use them here; turn it off in Settings ▸ Macros (*Send system
+  shortcuts to the other computer*). If the app quits or crashes, macOS turns
+  the shortcuts back on by itself.
+
+### Fixed
+
+* **Mac: another Mac's screen window goes full screen.** The app has no Dock
+  icon or menu bar of its own, and macOS offers full screen only to an app
+  with one, so the green button only zoomed and the menu bar was another app's.
+  The window now takes both while it's open, as a PC's screen window does.
+* **Mac: the ⌃ ⌥ ⇧ ⌘ buttons in Settings ▸ Macros are readable.** The step
+  row squeezed them into slivers, which made it easy to press the wrong one.
+
 ## 1.4.1
 
 ### Fixed

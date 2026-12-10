@@ -149,14 +149,21 @@ struct MacrosSettings: View {
     @ObservedObject private var store = MacMacroStore.shared
     @State private var selection: MacMacro.ID?
     @State private var confirmRestore = false
+    @AppStorage(SystemShortcutCapture.defaultsKey) private var capturesSystemShortcuts = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Macros run on another Mac from its screen window (Macros at the top of the window): keys this Mac keeps for itself, such as ⌃→ for the next desktop, text, and the 🌐 key for dictation.")
+            Toggle(isOn: $capturesSystemShortcuts) {
+                Text("Send system shortcuts to the other computer")
+                Text("While its screen window is in front, keys such as ⌃← and ⌃→ (desktops), ⌃↑ (Mission Control), ⌘Space and ⌘Tab go to it instead of this Mac. Click outside the window to use them here.")
+            }
+            .padding([.horizontal, .top], 20)
+            .padding(.bottom, 12)
+            Text("Macros run on another Mac from its screen window (Macros at the top of the window): keys, text, and the 🌐 key for dictation, in any order.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding([.horizontal, .top], 20)
+                .padding(.horizontal, 20)
                 .padding(.bottom, 12)
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
@@ -289,6 +296,8 @@ private struct StepEditor: View {
                             step = .shortcut(key: key, modifiers: changed)
                         }))
                     .toggleStyle(.button)
+                    // At their own size: squeezed by the row, the symbols shrank to unreadable slivers.
+                    .fixedSize()
                     .help(choice.name)
                     .accessibilityLabel(choice.name)
                 }
