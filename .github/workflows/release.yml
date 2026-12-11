@@ -263,7 +263,8 @@ jobs:
             echo "### SHA-256"
             echo
             echo '```'
-            cat ./*.sha256
+            # One line each: the Windows .sha256 has no newline at its end, and cat would run the next one into it.
+            awk 1 ./*.sha256
             echo '```'
           } > ../notes.md
       - name: Create or update the draft
