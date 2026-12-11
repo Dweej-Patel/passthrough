@@ -52,6 +52,8 @@ struct ScreenMacroToolbar: ToolbarContent {
     @ObservedObject var store: MacMacroStore
     @Binding var typing: Bool
     let openMacroSettings: () -> Void
+    /// The same switch as Settings ▸ Macros: off keeps ⌃→, ⌘Tab and the rest on this Mac.
+    @AppStorage(SystemShortcutCapture.defaultsKey) private var capturesSystemShortcuts = true
 
     private var live: Bool { model.phase == .live }
 
@@ -73,6 +75,14 @@ struct ScreenMacroToolbar: ToolbarContent {
                 Label("Macros", systemImage: "command.square")
             }
             .help("Keys, text and dictation for \(model.macName), including shortcuts this Mac would keep for itself")
+            Toggle(isOn: $capturesSystemShortcuts) {
+                Label("System Shortcuts", systemImage: "command")
+            }
+            .help(capturesSystemShortcuts
+                  ? "⌃← and ⌃→, ⌃↑, ⌘Space and ⌘Tab go to \(model.macName) while its picture has the keyboard. Click to keep them on this Mac."
+                  : "⌃← and ⌃→, ⌃↑, ⌘Space and ⌘Tab stay on this Mac (a macro can still send them). Click to send them to \(model.macName).")
+            .accessibilityLabel("Send system shortcuts to \(model.macName)")
+            .accessibilityValue(capturesSystemShortcuts ? "On" : "Off")
             Toggle(isOn: Binding(get: { model.microphone != .off }, set: { _ in model.toggleMicrophone() })) {
                 Label("Microphone", systemImage: model.microphone == .on ? "mic.fill" : "mic")
             }
@@ -149,14 +159,21 @@ struct MacrosSettings: View {
     @ObservedObject private var store = MacMacroStore.shared
     @State private var selection: MacMacro.ID?
     @State private var confirmRestore = false
+    @AppStorage(SystemShortcutCapture.defaultsKey) private var capturesSystemShortcuts = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Macros run on another Mac from its screen window (Macros at the top of the window): keys this Mac keeps for itself, such as ⌃→ for the next desktop, text, and the 🌐 key for dictation.")
+            Toggle(isOn: $capturesSystemShortcuts) {
+                Text("Send system shortcuts to the other Mac")
+                Text("While another Mac's screen window is in front, ⌃← and ⌃→ (desktops), ⌃↑ (Mission Control), ⌘Space and ⌘Tab go to that Mac instead of this one. To use them here, click outside the window, or turn off System Shortcuts in the window's toolbar (in full screen, move the pointer to the top of the screen to show it). Turn this off to keep them on this Mac.")
+            }
+            .padding([.horizontal, .top], 20)
+            .padding(.bottom, 12)
+            Text("Macros run on another Mac from its screen window (Macros at the top of the window): keys, text, and the 🌐 key for dictation, in any order, including shortcuts this Mac keeps for itself while the switch above is off.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding([.horizontal, .top], 20)
+                .padding(.horizontal, 20)
                 .padding(.bottom, 12)
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
@@ -289,6 +306,8 @@ private struct StepEditor: View {
                             step = .shortcut(key: key, modifiers: changed)
                         }))
                     .toggleStyle(.button)
+                    // At their own size: squeezed by the row, the symbols shrank to unreadable slivers.
+                    .fixedSize()
                     .help(choice.name)
                     .accessibilityLabel(choice.name)
                 }

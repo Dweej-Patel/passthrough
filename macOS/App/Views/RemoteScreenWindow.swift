@@ -96,12 +96,14 @@ struct RemoteScreenWindow: View {
         }
         .onAppear {
             shown = true
+            DockPresence.opened()
             start()
             NSApp.activate()
         }
         .onDisappear {
             shown = false
             model.close()
+            DockPresence.closed()
         }
         .onReceive(NotificationCenter.default.publisher(for: .passthroughScreenPassChanged)) { note in
             guard note.userInfo?["macID"] as? String == macID else { return }
@@ -155,6 +157,9 @@ protocol RemoteScreenSource: AnyObject {
     var optionIsShortcut: Bool { get }
     /// A shortcut that stays on this Mac though the picture has the keyboard.
     func staysLocal(_ event: NSEvent) -> Bool
+    /// This Mac's own system shortcuts (⌃→, ⌘Tab…) go to the far computer while the picture has the keyboard,
+    /// if the switch is on (`SystemShortcutCapture`). Another Mac's yes; a PC's no, as its ⌘Tab stays here.
+    var capturesSystemShortcuts: Bool { get }
     func setVisible(_ visible: Bool)
     func pointer(x: Double, y: Double)
     func button(_ button: RFBClient.Buttons, down: Bool, x: Double, y: Double)
@@ -234,6 +239,7 @@ extension RemoteScreenModel: RemoteScreenSource {
     var isLive: Bool { phase == .live }
     var optionIsShortcut: Bool { false }
     func staysLocal(_ event: NSEvent) -> Bool { false }
+    var capturesSystemShortcuts: Bool { true }
 }
 
 @MainActor
@@ -934,6 +940,27 @@ final class RemoteScreenView: NSView, NSTextInputClient {
     private var markedSelection = NSRange(location: 0, length: 0)
     private var occlusionObserver: NSObjectProtocol?
     private var fullScreenObservers: [NSObjectProtocol] = []
+    /// The window becoming key or not: the Mac's own shortcuts are off only while the picture has the keyboard.
+    private var keyObservers: [NSObjectProtocol] = []
+
+    /// The Mac's own system shortcuts (⌃→, ⌘Space…) off while another Mac's live picture has the keyboard in the
+    /// key window, so they go to that Mac; back on otherwise (`SystemShortcutCapture`).
+    private func updateShortcutCapture() {
+        let capture = model.capturesSystemShortcuts && isLive && window?.isKeyWindow == true && window?.firstResponder === self
+        SystemShortcutCapture.set(capture, for: self)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        DispatchQueue.main.async { [weak self] in self?.updateShortcutCapture() }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { SystemShortcutCapture.set(false, for: self) }
+        return resigned
+    }
 
     /// Tells the model whether the window is full screen, and how large the picture's area is then.
     private func reportFullScreen() {
@@ -997,7 +1024,7 @@ final class RemoteScreenView: NSView, NSTextInputClient {
 
     deinit {
         if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
-        for observer in fullScreenObservers { NotificationCenter.default.removeObserver(observer) }
+        for observer in fullScreenObservers + keyObservers { NotificationCenter.default.removeObserver(observer) }
     }
 
     private var isLive: Bool { model.isLive }
@@ -1033,7 +1060,14 @@ final class RemoteScreenView: NSView, NSTextInputClient {
         occlusionObserver = nil
         for observer in fullScreenObservers { NotificationCenter.default.removeObserver(observer) }
         fullScreenObservers = []
-        guard let window else { return }
+        for observer in keyObservers { NotificationCenter.default.removeObserver(observer) }
+        keyObservers = []
+        guard let window else { return SystemShortcutCapture.set(false, for: self) }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            keyObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateShortcutCapture() }
+            })
+        }
         for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
             fullScreenObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.reportFullScreen() }
@@ -1060,6 +1094,7 @@ final class RemoteScreenView: NSView, NSTextInputClient {
                 self.discardComposition()
                 window.makeFirstResponder(nil)
             }
+            self.updateShortcutCapture()
         }
     }
 
