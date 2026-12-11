@@ -54,10 +54,9 @@ enum SystemShortcutCapture {
     private typealias ConnectionFunction = @convention(c) () -> Int32
     private typealias SetModeFunction = @convention(c) (Int32, Int32) -> Int32
 
-    /// RTLD_DEFAULT: every image loaded (SkyLight, through AppKit).
-    private static let everywhere = UnsafeMutableRawPointer(bitPattern: -2)
-    private static let mainConnection: ConnectionFunction? = dlsym(everywhere, "CGSMainConnectionID")
+    private static let handle = dlopen(nil, RTLD_NOW)
+    private static let mainConnection: ConnectionFunction? = dlsym(handle, "CGSMainConnectionID")
         .map { unsafeBitCast($0, to: ConnectionFunction.self) }
-    private static let setMode: SetModeFunction? = dlsym(everywhere, "CGSSetGlobalHotKeyOperatingMode")
+    private static let setMode: SetModeFunction? = dlsym(handle, "CGSSetGlobalHotKeyOperatingMode")
         .map { unsafeBitCast($0, to: SetModeFunction.self) }
 }

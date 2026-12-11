@@ -163,17 +163,12 @@ struct MacrosSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Toggle("Send system shortcuts to the other Mac", isOn: $capturesSystemShortcuts)
-                .padding([.horizontal, .top], 20)
-                .padding(.bottom, 4)
-            // Under the switch, wrapped to the pane's width.
-            Text("While another Mac's screen window is in front, ⌃← and ⌃→ (desktops), ⌃↑ (Mission Control), ⌘Space and ⌘Tab go to that Mac instead of this one. To use them here, click outside the window, or turn off System Shortcuts in the window's toolbar (in full screen, move the pointer to the top of the screen to show it). Turn this off to keep them on this Mac.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 40)
-                .padding(.trailing, 20)
-                .padding(.bottom, 16)
+            Toggle(isOn: $capturesSystemShortcuts) {
+                Text("Send system shortcuts to the other Mac")
+                Text("While another Mac's screen window is in front, ⌃← and ⌃→ (desktops), ⌃↑ (Mission Control), ⌘Space and ⌘Tab go to that Mac instead of this one. To use them here, click outside the window, or turn off System Shortcuts in the window's toolbar (in full screen, move the pointer to the top of the screen to show it). Turn this off to keep them on this Mac.")
+            }
+            .padding([.horizontal, .top], 20)
+            .padding(.bottom, 12)
             Text("Macros run on another Mac from its screen window (Macros at the top of the window): keys, text, and the 🌐 key for dictation, in any order, including shortcuts this Mac keeps for itself while the switch above is off.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
