@@ -5,7 +5,7 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
-## Unreleased
+## 1.5.0
 
 ### Added
 
@@ -17,9 +17,9 @@ rebuild** notes first. The Mac and phone apps update together.
   the window. To keep them on this Mac, turn off **System Shortcuts** in the
   window's toolbar (in full screen, move the pointer to the top of the screen
   to show it) or *Send system shortcuts to the other Mac* in Settings ▸ Macros:
-  it's one switch, and it takes effect at once. If the app quits or crashes, macOS turns
-  the shortcuts back on by itself. A PC's screen window is unchanged: ⌘Tab
-  still switches apps on this Mac.
+  it's one switch, and it takes effect at once. If the app quits or crashes,
+  macOS turns the shortcuts back on by itself. A PC's screen window is
+  unchanged: ⌘Tab still switches apps on this Mac.
 
 ### Fixed
 
