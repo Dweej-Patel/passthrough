@@ -9,14 +9,17 @@ rebuild** notes first. The Mac and phone apps update together.
 
 ### Added
 
-* **Mac: system shortcuts go to the computer you're viewing.** While another
-  Mac's or a PC's screen window is in front with the picture taking the keyboard,
-  ⌃← and ⌃→ switch that computer's desktops instead of this Mac's, and ⌃↑,
-  ⌘Space and ⌘Tab go there too, as Windows App and virtual machines do. Before,
-  this Mac took them for itself and only a macro could send them. Click outside
-  the window to use them here; turn it off in Settings ▸ Macros (*Send system
-  shortcuts to the other computer*). If the app quits or crashes, macOS turns
-  the shortcuts back on by itself.
+* **Mac: system shortcuts go to the Mac you're viewing.** While another Mac's
+  screen window is in front with the picture taking the keyboard, ⌃← and ⌃→
+  switch that Mac's desktops instead of this one's, and ⌃↑, ⌘Space and ⌘Tab go
+  there too, as Windows App and virtual machines do. Before, this Mac took them
+  for itself and only a macro could send them. To use them here, click outside
+  the window. To keep them on this Mac, turn off **System Shortcuts** in the
+  window's toolbar (in full screen, move the pointer to the top of the screen
+  to show it) or *Send system shortcuts to the other Mac* in Settings ▸ Macros:
+  it's one switch, and it takes effect at once. If the app quits or crashes, macOS turns
+  the shortcuts back on by itself. A PC's screen window is unchanged: ⌘Tab
+  still switches apps on this Mac.
 
 ### Fixed
 

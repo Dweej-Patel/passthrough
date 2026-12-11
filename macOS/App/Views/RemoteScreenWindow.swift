@@ -157,6 +157,9 @@ protocol RemoteScreenSource: AnyObject {
     var optionIsShortcut: Bool { get }
     /// A shortcut that stays on this Mac though the picture has the keyboard.
     func staysLocal(_ event: NSEvent) -> Bool
+    /// This Mac's own system shortcuts (⌃→, ⌘Tab…) go to the far computer while the picture has the keyboard,
+    /// if the switch is on (`SystemShortcutCapture`). Another Mac's yes; a PC's no, as its ⌘Tab stays here.
+    var capturesSystemShortcuts: Bool { get }
     func setVisible(_ visible: Bool)
     func pointer(x: Double, y: Double)
     func button(_ button: RFBClient.Buttons, down: Bool, x: Double, y: Double)
@@ -236,6 +239,7 @@ extension RemoteScreenModel: RemoteScreenSource {
     var isLive: Bool { phase == .live }
     var optionIsShortcut: Bool { false }
     func staysLocal(_ event: NSEvent) -> Bool { false }
+    var capturesSystemShortcuts: Bool { true }
 }
 
 @MainActor
@@ -939,10 +943,10 @@ final class RemoteScreenView: NSView, NSTextInputClient {
     /// The window becoming key or not: the Mac's own shortcuts are off only while the picture has the keyboard.
     private var keyObservers: [NSObjectProtocol] = []
 
-    /// The Mac's own system shortcuts (⌃→, ⌘Space…) off while the live picture has the keyboard in the key
-    /// window, so they go to the other computer; back on otherwise (`SystemShortcutCapture`).
+    /// The Mac's own system shortcuts (⌃→, ⌘Space…) off while another Mac's live picture has the keyboard in the
+    /// key window, so they go to that Mac; back on otherwise (`SystemShortcutCapture`).
     private func updateShortcutCapture() {
-        let capture = isLive && window?.isKeyWindow == true && window?.firstResponder === self
+        let capture = model.capturesSystemShortcuts && isLive && window?.isKeyWindow == true && window?.firstResponder === self
         SystemShortcutCapture.set(capture, for: self)
     }
 

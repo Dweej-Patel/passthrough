@@ -915,6 +915,9 @@ final class PCScreenModel: ObservableObject, RemoteScreenSource {
         return false
     }
 
+    /// No: ⌘Tab and ⌘` stay on this Mac (`staysLocal`), which they couldn't with the system's shortcuts off.
+    var capturesSystemShortcuts: Bool { false }
+
     func setVisible(_ visible: Bool) {
         self.visible = visible
         engine?.setActive(visible)

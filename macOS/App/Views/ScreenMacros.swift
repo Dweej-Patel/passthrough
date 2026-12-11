@@ -52,6 +52,8 @@ struct ScreenMacroToolbar: ToolbarContent {
     @ObservedObject var store: MacMacroStore
     @Binding var typing: Bool
     let openMacroSettings: () -> Void
+    /// The same switch as Settings ▸ Macros: off keeps ⌃→, ⌘Tab and the rest on this Mac.
+    @AppStorage(SystemShortcutCapture.defaultsKey) private var capturesSystemShortcuts = true
 
     private var live: Bool { model.phase == .live }
 
@@ -73,6 +75,14 @@ struct ScreenMacroToolbar: ToolbarContent {
                 Label("Macros", systemImage: "command.square")
             }
             .help("Keys, text and dictation for \(model.macName), including shortcuts this Mac would keep for itself")
+            Toggle(isOn: $capturesSystemShortcuts) {
+                Label("System Shortcuts", systemImage: "command")
+            }
+            .help(capturesSystemShortcuts
+                  ? "⌃← and ⌃→, ⌃↑, ⌘Space and ⌘Tab go to \(model.macName) while its picture has the keyboard. Click to keep them on this Mac."
+                  : "⌃← and ⌃→, ⌃↑, ⌘Space and ⌘Tab stay on this Mac (a macro can still send them). Click to send them to \(model.macName).")
+            .accessibilityLabel("Send system shortcuts to \(model.macName)")
+            .accessibilityValue(capturesSystemShortcuts ? "On" : "Off")
             Toggle(isOn: Binding(get: { model.microphone != .off }, set: { _ in model.toggleMicrophone() })) {
                 Label("Microphone", systemImage: model.microphone == .on ? "mic.fill" : "mic")
             }
@@ -153,13 +163,18 @@ struct MacrosSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Toggle(isOn: $capturesSystemShortcuts) {
-                Text("Send system shortcuts to the other computer")
-                Text("While its screen window is in front, keys such as ⌃← and ⌃→ (desktops), ⌃↑ (Mission Control), ⌘Space and ⌘Tab go to it instead of this Mac. Click outside the window to use them here.")
-            }
-            .padding([.horizontal, .top], 20)
-            .padding(.bottom, 12)
-            Text("Macros run on another Mac from its screen window (Macros at the top of the window): keys, text, and the 🌐 key for dictation, in any order.")
+            Toggle("Send system shortcuts to the other Mac", isOn: $capturesSystemShortcuts)
+                .padding([.horizontal, .top], 20)
+                .padding(.bottom, 4)
+            // Under the switch, wrapped to the pane's width.
+            Text("While another Mac's screen window is in front, ⌃← and ⌃→ (desktops), ⌃↑ (Mission Control), ⌘Space and ⌘Tab go to that Mac instead of this one. To use them here, click outside the window, or turn off System Shortcuts in the window's toolbar (in full screen, move the pointer to the top of the screen to show it). Turn this off to keep them on this Mac.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 40)
+                .padding(.trailing, 20)
+                .padding(.bottom, 16)
+            Text("Macros run on another Mac from its screen window (Macros at the top of the window): keys, text, and the 🌐 key for dictation, in any order, including shortcuts this Mac keeps for itself while the switch above is off.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
