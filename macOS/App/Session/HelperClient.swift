@@ -102,6 +102,12 @@ final class HelperClient {
         return true
     }
 
+    /// Where the helper's switch is in System Settings: the page was renamed in macOS 15.
+    static var loginItemsPath: String {
+        let page = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 15 ? "Login Items & Extensions" : "Login Items"
+        return "System Settings ▸ General ▸ \(page) ▸ Allow in the Background"
+    }
+
     static func openLoginItemsSettings() {
         SMAppService.openSystemSettingsLoginItems()
     }

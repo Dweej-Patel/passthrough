@@ -1,4 +1,5 @@
 import Foundation
+import IOKit
 import SwiftUI
 import PassthroughCore
 
@@ -156,16 +157,62 @@ final class KeepAwakeController: ObservableObject {
         if isOn { _ = await helper.setDisableSleep(false) }
     }
 
+    /// Keep awake is on but lid-close sleep isn't held: the helper was waiting
+    /// for approval, restarted, or lost this app's connection (it turns
+    /// lid-close sleep back on when its last client goes). Asks it again, once
+    /// it can answer. Also notices macOS saying lid-close sleep is on while
+    /// we think it's held, and asks again then too. Called every 10 s and when
+    /// the helper is approved or restarts.
+    func heal() {
+        guard isOn, !SessionCoordinator.isSnapshotRun, lidTask == nil, helper.availability == .ready else { return }
+        if lidCloseHeld, Self.systemSleepDisabled() != false { return }
+        if lidCloseHeld { ptLog(.warning, "Keep awake: macOS has lid-close sleep on again; asking the helper to hold it") }
+        applyLidClose(true)
+    }
+
+    /// What macOS itself says (`pmset -g`'s SleepDisabled), nil if it can't be read.
+    static func systemSleepDisabled() -> Bool? {
+        let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        guard root != 0 else { return nil }
+        defer { IOObjectRelease(root) }
+        return IORegistryEntryCreateCFProperty(root, "SleepDisabled" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? Bool
+    }
+
+    /// The helper restarted: a new helper holds nothing for this app, even if
+    /// macOS still says lid-close sleep is off, so ask it again.
+    func helperRestarted() {
+        guard isOn else { return }
+        lidCloseHeld = false
+        heal()
+    }
+
+    /// The last helper call asked for; calls run one after another, in order.
+    private var lidTask: Task<Void, Never>?
+    private var lidCalls = 0
+    private var warnedLid = false
+
     /// Ask the root helper to disable/enable full (lid-close) sleep. The helper
     /// auto-reverts if this app disconnects, so the Mac can never get stuck awake.
+    /// A call that Keep awake changed under is skipped, so the last one wins.
     private func applyLidClose(_ on: Bool) {
         if on, helper.availability != .ready { _ = helper.register() }
-        Task {
-            let ok = await helper.setDisableSleep(on)
-            lidCloseHeld = on && ok
-            if on && !ok {
+        let previous = lidTask
+        lidCalls += 1
+        let call = lidCalls
+        lidTask = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            defer { if self.lidCalls == call { self.lidTask = nil } }
+            guard self.isOn == on else { return }
+            let ok = await self.helper.setDisableSleep(on)
+            guard self.isOn == on else { return }
+            self.lidCloseHeld = on && ok
+            // Said once until it works: `heal` asks again every 10 s.
+            if on && !ok, !self.warnedLid {
                 ptLog(.warning, "Keep awake: idle sleep is held, but lid-close needs the helper approved.")
             }
+            self.warnedLid = on && !ok
         }
     }
 }

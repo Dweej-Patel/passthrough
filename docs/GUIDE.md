@@ -163,7 +163,7 @@ On iPad the screen view fills the display under a floating bar (*Trackpad* / *Di
 A toggle in the menu panel (and Settings ▸ General) keeps the Mac from sleeping so long sessions survive when you step away — a download, a remote/Claude session, or the tunnel itself. It has two layers:
 
 * Idle sleep is held with an `IOPMAssertion` (no privileges).
-* Lid-close sleep is disabled via the root helper running `pmset -a disablesleep 1`. Until the helper is approved only idle sleep is held, and the menu says so.
+* Lid-close sleep is disabled via the root helper running `pmset -a disablesleep 1`. Until the helper is allowed (System Settings ▸ General ▸ Login Items & Extensions ▸ *Allow in the Background*) only idle sleep is held: the menu says so, and a notice at the top of the screen says a closed lid will still sleep the Mac, with **Open System Settings**. Once the switch is on, Keep awake holds lid-close sleep within a second, without being turned off and on. While Keep awake is on, the app checks every 10 s that macOS really has lid-close sleep off and asks the helper again if not (it restarted, or lost the app's connection).
 
 The display still turns off and the screen still locks on their usual schedule; that pauses nothing. Apps and command-line tools, such as a Claude Code session and the agents it starts, keep running with the lid open or closed. They still need a network: over Passthrough that means the phone link stays up (it does with the phone locked). If the Mac does sleep (keep-awake off, the battery or heat limits below, or macOS forcing it), everything pauses, work in flight is likely to fail, and you resume it after waking.
 

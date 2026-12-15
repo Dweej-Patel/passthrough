@@ -4,7 +4,9 @@ import PassthroughUI
 /// First run: pick what the phone should do for this Mac, and see what each
 /// choice needs, now or only when first used, instead of a wall of prompts.
 /// Shown once, on a Mac that has never been set up; Continue applies the
-/// picks (then, with Internet picked, says to plug in the phone), Skip just closes it.
+/// picks, walks through allowing the helper when a pick needs it (the page
+/// notices the switch by itself), then, with Internet picked, says to plug
+/// in the phone. Skip just closes it.
 struct WelcomeView: View {
     static let id = "welcome"
     static let doneKey = "welcomeDone"
@@ -16,8 +18,11 @@ struct WelcomeView: View {
     @State private var awake = true
     @State private var reach = true
     @State private var vpn = false
-    /// Continue applied the picks: now say to plug in the phone.
-    @State private var plugIn = false
+    enum Step { case pick, helper, plugIn }
+    @State private var step: Step
+
+    /// `step`: where to start; snapshots draw the later steps.
+    init(step: Step = .pick) { _step = State(initialValue: step) }
 
     /// A Mac that has never been set up: no pairing, no shell phones, Remote shell off.
     @MainActor static func shouldShow(_ session: SessionCoordinator) -> Bool {
@@ -25,7 +30,11 @@ struct WelcomeView: View {
     }
 
     var body: some View {
-        if plugIn { plugInStep } else { picker }
+        switch step {
+        case .pick: picker
+        case .helper: helperStep
+        case .plugIn: plugInStep
+        }
     }
 
     private var picker: some View {
@@ -91,7 +100,7 @@ struct WelcomeView: View {
     private var list: [Need] {
         var needs: [Need] = []
         if internet || awake || vpn {
-            needs.append(Need(title: "Approve the helper", why: "One admin prompt. It changes routes, lid-close sleep and the VPN, and nothing else.", when: "Now"))
+            needs.append(Need(title: "Allow the helper", why: "One switch in System Settings. It changes routes, lid-close sleep and the VPN, and nothing else.", when: "Now"))
         }
         if internet || reach {
             needs.append(Need(title: "Plug in your phone once", why: "Pairing and access keys only travel over the cable.", when: "Now"))
@@ -152,6 +161,96 @@ struct WelcomeView: View {
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
+    /// The helper, step by step: System Settings opens on the right page, and
+    /// this page turns green and moves on by itself once the switch is on.
+    private var helperStep: some View {
+        let availability = session.helperAvailability
+        return VStack(spacing: 16) {
+            Image(systemName: availability == .ready ? "checkmark" : "lock.open")
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(PTColor.onTint)
+                .frame(width: 64, height: 64)
+                .background(PTColor.tint, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            Text(availability == .ready ? "The helper is allowed" : "Allow Passthrough's helper")
+                .font(.system(size: 28, weight: .bold))
+            Text("macOS asks for this once. It's what keeps the Mac awake with the lid closed and sends its traffic through your phone.")
+                .font(.title3).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 12) {
+                helperInstruction(1, "System Settings opens on **Login Items**. If it didn't, click **Open System Settings** below.")
+                helperInstruction(2, "Under **Allow in the Background**, switch on **Passthrough**. macOS may ask for your Mac's password.")
+                helperInstruction(3, "Come back here. This page notices by itself.")
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            helperStatus(availability)
+            if availability == .ready {
+                Button("Continue") { afterHelper() }
+                    .buttonStyle(PTProminentButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+                    .frame(width: 240)
+            } else {
+                Button("Open System Settings") { session.openLoginItems() }
+                    .buttonStyle(PTProminentButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+                    .frame(width: 240)
+                Button("Skip for now") { afterHelper() }
+                    .buttonStyle(.plain)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Text("Until it's allowed, closing the lid still sleeps the Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(48)
+        .frame(width: 560)
+        .onChange(of: availability) { _, now in
+            guard now == .ready, step == .helper else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(900))
+                if step == .helper { afterHelper() }
+            }
+        }
+    }
+
+    private func helperInstruction(_ number: Int, _ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(number)")
+                .font(.callout.weight(.bold))
+                .foregroundStyle(PTColor.tintText)
+                .frame(width: 24, height: 24)
+                .background(PTColor.tint.opacity(0.16), in: Circle())
+            Text(text).font(.body).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private func helperStatus(_ availability: HelperClient.Availability) -> some View {
+        switch availability {
+        case .ready:
+            Label("Allowed", systemImage: "checkmark.circle.fill")
+                .font(.callout.weight(.semibold)).foregroundStyle(PTColor.tintText)
+        case .needsApproval:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Waiting for the switch in System Settings…").font(.callout).foregroundStyle(.secondary)
+            }
+        case .notRegistered, .failed:
+            VStack(spacing: 6) {
+                Text(availability == .notRegistered ? "macOS didn't take the helper."
+                     : "macOS didn't take the helper: \(HelperClient.describe(availability)).")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button("Try again") {
+                    session.requestHelper()
+                    if session.helperAvailability == .needsApproval { session.openLoginItems() }
+                }.buttonStyle(.link)
+            }
+        }
+    }
+
     /// With Internet picked, the last step: the phone goes online for the Mac once it's plugged in.
     private var plugInStep: some View {
         VStack(spacing: 16) {
@@ -184,9 +283,21 @@ struct WelcomeView: View {
     private func finish() {
         UserDefaults.standard.set(true, forKey: Self.doneKey)
         if internet { session.autoConnect = true }
-        if internet || awake || vpn { session.retryHelper() }
         if reach { session.remoteShellEnabled = true }
-        if internet { plugIn = true } else { close() }
+        if internet || awake || vpn {
+            session.requestHelper()
+            if session.helperAvailability != .ready {
+                step = .helper
+                // Straight to the page with the switch on it.
+                if session.helperAvailability == .needsApproval { session.openLoginItems() }
+                return
+            }
+        }
+        afterHelper()
+    }
+
+    private func afterHelper() {
+        if internet { step = .plugIn } else { close() }
     }
 
     private func close() {

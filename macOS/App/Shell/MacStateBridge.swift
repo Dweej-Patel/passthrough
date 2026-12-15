@@ -36,9 +36,36 @@ final class MacStateBridge {
             .store(in: &cancellables)
         // The VPN back on, by any path: the "VPN turned off" notice has nothing left to say.
         session.vpnLayer.$isWanted.removeDuplicates().filter { $0 }
-            .sink { [weak self] _ in self?.notice.hideLowered() }
+            .sink { [weak self] _ in self?.notice.hideLowered(Self.vpnNotice) }
+            .store(in: &cancellables)
+        // Keep awake on (from here or a phone) while the helper isn't allowed:
+        // a closed lid still sleeps the Mac, so say so, with the way to fix it.
+        session.$helperAvailability.combineLatest(session.keepAwake.$isOn)
+            .map { availability, on in on && availability != .ready }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] lidAtRisk in self?.lidAtRiskChanged(lidAtRisk) }
             .store(in: &cancellables)
         publish()
+    }
+
+    /// The "closing the lid still sleeps" notice is up (or was dismissed, until the helper is allowed).
+    private var lidNoticeShown = false
+    private static let vpnNotice = "vpn", lidNotice = "lid"
+
+    private func lidAtRiskChanged(_ atRisk: Bool) {
+        guard atRisk else {
+            if lidNoticeShown { notice.hideLowered(Self.lidNotice) }
+            lidNoticeShown = false
+            return
+        }
+        guard keepAwake.hasLid, !lidNoticeShown else { return }
+        lidNoticeShown = true
+        ptLog(.warning, "Keep awake is on, but the helper isn't allowed: a closed lid still sleeps the Mac")
+        notice.show(.lowered(title: "Closing the lid will still sleep this Mac",
+                             detail: "Keep awake needs Passthrough switched on in Login Items",
+                             action: "Open System Settings",
+                             perform: { [weak session] in session?.openLoginItems() }), tag: Self.lidNotice)
     }
 
     private func publish() {
@@ -107,7 +134,7 @@ final class MacStateBridge {
                 notice.show(.quiet(title: "\(label) turned the VPN on", detail: vpn.activeProfile?.name, symbol: "lock.shield"))
             } else {
                 notice.show(.lowered(title: "VPN turned off", detail: "by \(label)\(killSwitch ? " · kill switch off too" : "")",
-                                     action: "Turn back on") { [weak self] in self?.vpn.set(true) })
+                                     action: "Turn back on") { [weak self] in self?.vpn.set(true) }, tag: Self.vpnNotice)
             }
         }
         publish()

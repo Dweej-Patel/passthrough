@@ -19,8 +19,11 @@ final class NotchNotice {
     private var hideTask: Task<Void, Never>?
     /// A `lowered` notice is up: a quiet one doesn't replace it (the event log has that).
     private var showingLowered = false
+    /// Which `lowered` notice is up, so undoing one thing doesn't take down the notice about another.
+    private var loweredTag: String?
 
-    func show(_ kind: Kind) {
+    /// `tag` names a `lowered` notice for `hideLowered(_:)`.
+    func show(_ kind: Kind, tag: String? = nil) {
         if case .quiet = kind, showingLowered { return }
         hide(animated: false)
         // The first screen is the one with the menu bar.
@@ -42,7 +45,7 @@ final class NotchNotice {
         panel.orderFrontRegardless()
         self.panel = panel
         announce(kind)
-        if case .lowered = kind { showingLowered = true }
+        if case .lowered = kind { showingLowered = true; loweredTag = tag }
         if case .quiet = kind {
             hideTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(4))
@@ -52,15 +55,17 @@ final class NotchNotice {
         }
     }
 
-    /// Takes a `lowered` notice down once what it warned about is undone (the VPN back on).
-    func hideLowered() {
-        if showingLowered { hide(animated: true) }
+    /// Takes the `lowered` notice shown with `tag` down once what it warned
+    /// about is undone (the VPN back on). One about something else stays.
+    func hideLowered(_ tag: String) {
+        if showingLowered, loweredTag == tag { hide(animated: true) }
     }
 
     func hide(animated: Bool) {
         hideTask?.cancel()
         hideTask = nil
         showingLowered = false
+        loweredTag = nil
         guard let panel else { return }
         self.panel = nil
         guard animated else { return panel.orderOut(nil) }

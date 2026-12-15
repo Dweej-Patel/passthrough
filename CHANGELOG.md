@@ -5,6 +5,29 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
+## Unreleased
+
+### Fixed
+
+* **Mac: Keep awake holds a closed lid as soon as the helper is allowed.**
+  When the helper was waiting for its switch in System Settings ▸ General ▸
+  Login Items & Extensions, Keep awake held only idle sleep, and turning the
+  switch on didn't change that: closing the lid still slept the Mac until Keep
+  awake was turned off and on again. The app now notices the switch within a
+  second and asks the helper at once. It also checks every 10 s that macOS
+  really has lid-close sleep off while Keep awake is on, and asks again if not
+  (the helper restarted, or lost the app's connection), so a Mac a phone keeps
+  awake doesn't fall asleep in a bag and go offline.
+
+### Changed
+
+* **Mac: allowing the helper, step by step.** On first run, when a pick needs
+  the helper, the welcome window opens System Settings on Login Items, says
+  which switch to turn on, and moves on by itself once it's on. And whenever
+  Keep awake is on (from the Mac or a phone) while the helper isn't allowed, a
+  notice at the top of the screen says a closed lid will still sleep the Mac,
+  with **Open System Settings**.
+
 ## 1.5.0
 
 ### Added
