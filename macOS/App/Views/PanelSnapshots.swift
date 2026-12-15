@@ -74,6 +74,13 @@ enum PanelSnapshots {
             let view = WelcomeView().environmentObject(session).background(Color(nsColor: .windowBackgroundColor))
             capture(view, width: 900, scheme: scheme, to: directory, name: "welcome-\(scheme == .dark ? "dark" : "light")")
         }
+        for (name, availability) in [("waiting", HelperClient.Availability.needsApproval), ("allowed", .ready)] {
+            session.debugApply(helper: availability)
+            for scheme in [ColorScheme.dark, .light] {
+                let view = WelcomeView(step: .helper).environmentObject(session).background(Color(nsColor: .windowBackgroundColor))
+                capture(view, width: 560, scheme: scheme, to: directory, name: "welcome-helper-\(name)-\(scheme == .dark ? "dark" : "light")")
+            }
+        }
     }
 
     /// Every icon state on a light and a dark menu bar, each at its own width, at 4x.

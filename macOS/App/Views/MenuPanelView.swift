@@ -268,7 +268,7 @@ struct Switches: View {
             return "Plug in your iPhone or Android phone with a cable. " + (session.androidHint ?? "Unlock it, and tap Trust if it asks.")
         case .helperRequired:
             if case .failed(let why) = session.helperAvailability { return "Passthrough's helper couldn't start: \(why)" }
-            return "Allow Passthrough's helper in System Settings ▸ Login Items ▸ Allow in the Background."
+            return "Allow Passthrough's helper in System Settings ▸ General ▸ Login Items & Extensions ▸ Allow in the Background."
         case .error(let message):
             if session.phoneAppClosed { return "Open Passthrough on your \(kind) and tap its power button." }
             return message

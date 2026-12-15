@@ -316,7 +316,12 @@ final class SessionCoordinator: ObservableObject {
         eventRecorder = recorder
         macStateBridge = MacStateBridge(session: self, recorder: recorder)
         directory.onChange = { [weak self] change in self?.devicesChanged(change) }
-        helper.onInterrupted = { [weak self] in Task { @MainActor in self?.syncHotspotGuard() } }
+        helper.onInterrupted = { [weak self] in
+            Task { @MainActor in
+                self?.syncHotspotGuard()
+                self?.keepAwake.helperRestarted()
+            }
+        }
         androidWatcher.onStatusChange = { [weak self] status in self?.androidWatch = status }
         wirelessWatcher.onStatusChange = { [weak self] status in self?.wirelessWatch = status }
         wirelessWatcher.peerToPeer = peerToPeer
@@ -1145,6 +1150,14 @@ final class SessionCoordinator: ObservableObject {
 
     func openLoginItems() { HelperClient.openLoginItemsSettings() }
 
+    /// Asks macOS to run the helper, if it doesn't yet (first run). macOS
+    /// then waits for its switch in System Settings ▸ Login Items, which
+    /// `checkHelperAvailability` notices.
+    func requestHelper() {
+        guard helper.availability != .ready else { helperAvailability = .ready; return }
+        helperAvailability = helper.register()
+    }
+
     func forgetPairing() {
         // The phone's own slot; the slot iPhones once shared only if this
         // iPhone proved the token there, since it may be another iPhone's.
@@ -1312,10 +1325,14 @@ final class SessionCoordinator: ObservableObject {
         // Idle (nothing connected, panel closed): do the housekeeping every 10 s only.
         let vpnWanted = vpnLayer.isWanted
         let busy = phase.isConnected || phase.isBusy || vpnWanted || panelVisible
+        // Waiting for the helper to be allowed in System Settings: look every
+        // second, so whatever waited on it carries on as soon as it is.
+        if busy || helperAvailability == .needsApproval || healthTick % 10 == 0 { checkHelperAvailability() }
         if !busy, healthTick % 10 != 0 { return }
         // Every 10 s, busy or not: these ticks are the ones that get here when
         // idle, which is exactly when a closed, kept-awake Mac needs the check.
         if healthTick % 10 == 0 || keepAwake.blockedReason != nil { keepAwake.checkBattery(); keepAwake.checkThermal() }
+        if healthTick % 10 == 0 { keepAwake.heal() }
         // Poll every second while the VPN is the only thing carrying traffic (it feeds the meter).
         let pollNow = (vpnWanted && !phase.isConnected) ? true : healthTick % 3 == 0
         if phase.isConnected || vpnWanted, pollNow, !statusPollInFlight { pollHelper() }
@@ -1328,12 +1345,22 @@ final class SessionCoordinator: ObservableObject {
             meter.record(.zero)
         }
         syncAppUsage()
-        let availability = helper.availability
-        if availability != helperAvailability {
-            helperAvailability = availability
-            if availability == .ready, phase == .helperRequired, !heldOff { beginConnect() }
-        }
         ensureShellControl()
+    }
+
+    /// The helper's registration changed (allowed, or turned off, in System
+    /// Settings ▸ Login Items): once it's allowed, everything that waited on
+    /// it starts without being asked again.
+    private func checkHelperAvailability() {
+        let availability = helper.availability
+        guard availability != helperAvailability else { return }
+        ptLog(.info, "Helper: \(HelperClient.describe(availability))")
+        helperAvailability = availability
+        guard availability == .ready else { return }
+        helperNote = nil
+        syncHotspotGuard()
+        keepAwake.heal()
+        if phase == .helperRequired, !heldOff { beginConnect() }
     }
 
     /// Counts per-app usage on the interface apps' traffic is on: the VPN's
@@ -1394,6 +1421,9 @@ final class SessionCoordinator: ObservableObject {
 
     /// Launched with `--snapshot` (`PanelSnapshots`).
     static let isSnapshotRun = CommandLine.arguments.contains("--snapshot")
+
+    /// Snapshots: the helper's registration as System Settings would have it.
+    func debugApply(helper availability: HelperClient.Availability) { helperAvailability = availability }
 
     /// Puts the coordinator into a synthetic state for previews and snapshots.
     func debugApply(phase: Phase, device: Bool = false, status: DeviceStatus? = nil, traffic: Bool = false, vpn vpnState: String? = nil,
