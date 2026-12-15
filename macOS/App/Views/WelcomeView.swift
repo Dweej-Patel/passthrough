@@ -243,7 +243,10 @@ struct WelcomeView: View {
                 Text(availability == .notRegistered ? "macOS didn't take the helper."
                      : "macOS didn't take the helper: \(HelperClient.describe(availability)).")
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("Try again") { session.requestHelper() }.buttonStyle(.link)
+                Button("Try again") {
+                    session.requestHelper()
+                    if session.helperAvailability == .needsApproval { session.openLoginItems() }
+                }.buttonStyle(.link)
             }
         }
     }

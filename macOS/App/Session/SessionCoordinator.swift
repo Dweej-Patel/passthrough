@@ -1154,8 +1154,12 @@ final class SessionCoordinator: ObservableObject {
     /// then waits for its switch in System Settings ▸ Login Items, which
     /// `checkHelperAvailability` notices.
     func requestHelper() {
-        guard helper.availability != .ready else { helperAvailability = .ready; return }
-        helperAvailability = helper.register()
+        if helper.availability != .ready, case .failed(let why) = helper.register() {
+            helperAvailability = .failed(why)
+            return
+        }
+        // Already allowed (an earlier install): what waited on it starts now.
+        checkHelperAvailability()
     }
 
     func forgetPairing() {
