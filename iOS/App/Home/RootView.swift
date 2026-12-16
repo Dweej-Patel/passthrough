@@ -194,8 +194,25 @@ struct RootView: View {
         }
     }
 
-    var body: some View {
+    /// The Home Screen widgets: their shell names, and the Macs they show kept watched. Apart from
+    /// `body`'s chain, which is already as long as the compiler type-checks in reasonable time.
+    private var withWidgets: some View {
         presented
+            .onAppear(perform: setUpWidgets)
+            // Back in the app: a widget may have been added or set to another Mac meanwhile.
+            .onChange(of: scenePhase) { _, phase in if phase == .active { pinWidgetMacs() } }
+            .onChange(of: lock.isUnlocked) { _, unlocked in if unlocked { pinWidgetMacs() } }
+    }
+
+    private func setUpWidgets() {
+        MacActivityController.shared.sessionTitle = { [shell = model.shell] session, macID in
+            shell.sessionNames.title(session.id, on: macID ?? shell.selectedMacID, fallback: session.title)
+        }
+        pinWidgetMacs()
+    }
+
+    var body: some View {
+        withWidgets
         #if DEBUG
         .task {
             // The demo screen opens once the demo Mac is reachable (after the app lock opens), and a moment after
@@ -228,12 +245,7 @@ struct RootView: View {
         // Links arrive at the app's root (`PassthroughApp`), even before this is
         // built; one waits for the unlock, and a change to the Mac for the Mac.
         .onChange(of: links.pending) { _, _ in runPendingLink() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { pinWidgetMacs() } }
-        .onChange(of: lock.isUnlocked) { _, unlocked in
-            runPendingLink()
-            // Back in the app: a widget may have been added or set to another Mac meanwhile.
-            if unlocked { pinWidgetMacs() }
-        }
+        .onChange(of: lock.isUnlocked) { _, _ in runPendingLink() }
         .onChange(of: model.shell.reach) { _, _ in runPendingLink(); refreshSurfaces() }
         .onChange(of: model.shell.macState) { _, _ in runPendingLink(); refreshSurfaces() }
         .onChange(of: model.shell.sessions) { _, _ in refreshSurfaces() }
@@ -242,10 +254,6 @@ struct RootView: View {
         .onAppear {
             // Keep watching the Mac a running Live Activity belongs to (also after a relaunch).
             MacActivityController.shared.onActivityMacChange = { [shell = model.shell] in shell.pinWatch($0) }
-            MacActivityController.shared.sessionTitle = { [shell = model.shell] session, macID in
-                shell.sessionNames.title(session.id, on: macID ?? shell.selectedMacID, fallback: session.title)
-            }
-            pinWidgetMacs()
             // A link that came in before the first unlock built this.
             runPendingLink()
             #if DEBUG
