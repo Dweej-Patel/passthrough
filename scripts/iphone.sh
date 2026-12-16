@@ -15,7 +15,9 @@ Verbs
   build [--remote]    Builds the Passthrough scheme (Debug, as you install it) into build/dd-ios.
   install [--device ID|NAME] [--no-build] [--force] [--remote]
                       Builds, installs on the device and opens the app. With one device
-                      it's used; with several, name one. Pairings and keys stay.
+                      it's used; with several, name one. Pairings and keys stay. If the app
+                      was removed from the device since this Mac installed it, asks before
+                      installing it from scratch (pass --yes to agree).
                       A PC's screen is in every build with the Remote Desktop engine.
                       --remote: Passthrough Remote instead, the App Store app (no
                       internet sharing). It has its own pairings and keys.
@@ -108,6 +110,52 @@ device_locked() {
   printf '%s' "$v"
 }
 available_devices() { devices | awk -F'\t' '$4 == "available"'; }
+
+# The devices this Mac has installed each app on: "udid<TAB>bundle id" lines.
+# An app recorded here but gone from its device was removed there since.
+INSTALLS="$PT_ROOT/build/iphone-installs"
+# installed_on <udid> <bundle id>: true, false or unknown.
+installed_on() {
+  local j n
+  j="$(mktemp -t passthrough-apps)"
+  if ! xcrun devicectl device info apps --device "$1" --bundle-id "$2" --quiet --json-output "$j" >/dev/null 2>&1; then
+    rm -f "$j"; printf unknown; return
+  fi
+  n="$(plutil -extract result.apps raw "$j" 2>/dev/null || echo unknown)"
+  rm -f "$j"
+  case "$n" in 0) printf false ;; ''|*[!0-9]*) printf unknown ;; *) printf true ;; esac
+}
+recorded_install() { grep -qxF "$1$(printf '\t')$2" "$INSTALLS" 2>/dev/null; }
+record_install() {
+  [ "$DRY_RUN" = 1 ] && return 0
+  recorded_install "$1" "$2" && return 0
+  mkdir -p "$(dirname "$INSTALLS")"
+  printf '%s\t%s\n' "$1" "$2" >> "$INSTALLS"
+}
+forget_install() {
+  [ "$DRY_RUN" = 1 ] || [ ! -f "$INSTALLS" ] && return 0
+  grep -vxF "$1$(printf '\t')$2" "$INSTALLS" > "$INSTALLS.tmp" || true
+  mv "$INSTALLS.tmp" "$INSTALLS"
+}
+
+# check_still_installed <udid> <name>: an update keeps the app's pairings and
+# settings; an install where it was removed starts it from scratch, so ask first.
+check_still_installed() {
+  local id
+  id="$(bundle_id)"
+  case "$(installed_on "$1" "$id")" in
+    true) info "$APP_NAME is on $2: updating it keeps its pairings and settings." ;;
+    unknown) warn "Couldn't tell whether $APP_NAME is on $2; installing anyway." ;;
+    false)
+      if recorded_install "$1" "$id"; then
+        warn "$APP_NAME was installed on $2 from this Mac but isn't there now: it was removed on the device, with its pairings and settings." \
+          "Installing starts it from scratch: pair it with your computers again over the cable."
+        confirm "Install $APP_NAME on $2 from scratch?" || die "Nothing installed."
+      else
+        info "$APP_NAME isn't on $2 yet: a first install."
+      fi ;;
+  esac
+}
 
 # pick_device: the UDID to use, from --device or the only one connected.
 pick_device() {
@@ -224,7 +272,9 @@ do_install() {
   # the full app's cable link still takes the device for a moment.
   check_phone_route
   step "Installing on $name"
+  check_still_installed "$udid" "$name"
   run xcrun devicectl device install app --device "$udid" "$BUILT_APP"
+  record_install "$udid" "$(bundle_id)"
   run xcrun devicectl device process launch --device "$udid" --terminate-existing "$(bundle_id)"
   if [ "$PC_SCREEN" = 1 ]; then info "--pc-screen isn't needed any more: a PC's screen is in every build with the Remote Desktop engine."; fi
   if [ "$DRY_RUN" = 1 ]; then done_ok "Dry run finished; nothing was changed."; return; fi
@@ -252,6 +302,7 @@ do_remove() {
   warn "This deletes $APP_NAME from $name with everything it saved there: its shell keys, its pairings with your computers$([ "$REMOTE" = 1 ] || echo ", the iPad's link to its iPhone and its VPN configuration"). Pairing again needs the cable."
   confirm "Delete $APP_NAME from $name?" || die "Nothing removed."
   run xcrun devicectl device uninstall app --device "$udid" "$(bundle_id)"
+  forget_install "$udid" "$(bundle_id)"
   if [ "$DRY_RUN" = 1 ]; then done_ok "Dry run finished; nothing was changed."; return; fi
   done_ok "Removed from $name. On the Mac, Settings ▸ Remote Shell ▸ Phones with access still lists it until you remove it there."
 }
