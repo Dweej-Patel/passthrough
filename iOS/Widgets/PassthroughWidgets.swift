@@ -30,7 +30,11 @@ struct KeepMacAwakeControl: ControlWidget {
             }
         }
         .displayName("Keep Mac awake")
-        .description("Opens \(AppEdition.appName) and turns on Keep awake on your Mac.")
+        #if PT_REMOTE
+        .description("Opens Passthrough Remote and turns on Keep awake on your Mac.")
+        #else
+        .description("Opens Passthrough and turns on Keep awake on your Mac.")
+        #endif
     }
 }
 
@@ -43,6 +47,10 @@ struct MacVPNOnControl: ControlWidget {
             }
         }
         .displayName("Mac VPN on")
-        .description("Opens \(AppEdition.appName) and turns on your Mac's VPN.")
+        #if PT_REMOTE
+        .description("Opens Passthrough Remote and turns on your Mac's VPN.")
+        #else
+        .description("Opens Passthrough and turns on your Mac's VPN.")
+        #endif
     }
 }

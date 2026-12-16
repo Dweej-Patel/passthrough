@@ -14,7 +14,13 @@ struct MacWidget: Widget {
                 .widgetURL(AppLink.mac(entry.snapshot?.macID).url)
         }
         .configurationDisplayName("Mac")
-        .description("Your Mac's awake time and shells, as \(AppEdition.appName) last saw them.")
+        // A constant, one per edition: built from AppEdition.appName, the widget
+        // extension crashed in WidgetKit while the widget gallery read it.
+        #if PT_REMOTE
+        .description("Your Mac's awake time and shells, as Passthrough Remote last saw them.")
+        #else
+        .description("Your Mac's awake time and shells, as Passthrough last saw them.")
+        #endif
         .supportedFamilies([.systemSmall])
     }
 
