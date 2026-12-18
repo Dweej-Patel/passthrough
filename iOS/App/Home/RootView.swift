@@ -419,9 +419,12 @@ extension RootView {
         }
         controller.refresh(selected: selected, selection: (shell.selectedMacID, shell.selectedMacName), activity: activity)
 
-        // Widgets set to one Mac: the selected Mac and every watched one, as heard now.
+        // Widgets set to one Mac: the selected Mac and every watched one, as heard now. A watched
+        // Mac counts once it sent its sessions (they follow its state): one still being dialled
+        // starts out as not reachable with nothing heard, and would mark its widget out of reach
+        // and then empty its shell list at every launch. Until then the widget keeps what it had.
         var heard: [MacActivityController.Seen] = selected.map { [$0] } ?? []
-        for (id, seen) in shell.watcher.seen where id != shell.selectedMacID && (seen.state != nil || !seen.reachable) {
+        for (id, seen) in shell.watcher.seen where id != shell.selectedMacID && seen.sessions != nil {
             let name = shell.macs.first(where: { $0.macID == id })?.macName
                 ?? model.pairedClients.first(where: { $0.id == id })?.name ?? "Mac"
             heard.append(.init(macID: id, macName: name, reachable: seen.reachable, lastHeard: seen.lastHeard,
