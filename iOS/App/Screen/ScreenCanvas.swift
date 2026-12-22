@@ -1,13 +1,15 @@
 import AVFoundation
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import PassthroughCore
 import PassthroughUI
 import ScreenClient
 
 /// How touches drive the Mac's pointer.
 enum ScreenTouchMode: String, CaseIterable {
-    /// Like a laptop's trackpad: drag moves the pointer, tap clicks where it is.
+    /// Like a laptop's trackpad: drag moves the pointer, tap clicks where it is, tap and
+    /// then drag drags. A zoomed-in screen moves only when held, then dragged.
     case trackpad
     /// Tap where you want to click; drag pans a zoomed-in screen.
     case direct
@@ -15,10 +17,12 @@ enum ScreenTouchMode: String, CaseIterable {
 
 /// The Mac's screen on the phone: pinch to zoom, and touches turned into
 /// pointer events in screen pixels. Tap clicks, two-finger tap right-clicks,
-/// two-finger drag scrolls, press-and-hold then drag drags, and three-finger
-/// swipes move between desktops (left and right) or open Mission Control
-/// (up) and the app's windows (down), as on a Mac's trackpad. It is also the
-/// keyboard's text input while the keyboard is up.
+/// two-finger drag scrolls, and three-finger swipes move between desktops
+/// (left and right) or open Mission Control (up) and the app's windows (down),
+/// as on a Mac's trackpad. Dragging on the Mac is press-and-hold then drag in
+/// direct mode, and tap then drag in trackpad mode, where press-and-hold then
+/// drag moves a zoomed-in view instead. It is also the keyboard's text input
+/// while the keyboard is up.
 final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestureRecognizerDelegate, UIPointerInteractionDelegate,
                               UIPencilInteractionDelegate {
     var onPointer: ((CGPoint, ScreenButtons) -> Void)?
@@ -131,7 +135,7 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
         wheel.minimumNumberOfTouches = 2
         wheel.maximumNumberOfTouches = 2
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
-        hold.minimumPressDuration = 0.35
+        hold.minimumPressDuration = Self.pressHold
         move.require(toFail: hold)
         // Fingers only: a trackpad or mouse (an iPad's) is a real pointer, below.
         let fingers = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
@@ -167,10 +171,21 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
         self.macPinch = macPinch
         self.macRotate = macRotate
         self.zoomTap = zoomTap
+        // Every finger down and up, whatever the others make of it: a tap's press waits on them.
+        // (Not one of `fingerRecognizers`: it has nothing under way to cancel.)
+        let fingersWatch = FingerWatcher(target: nil, action: nil)
+        fingersWatch.allowedTouchTypes = fingers
+        fingersWatch.cancelsTouchesInView = false
+        fingersWatch.delaysTouchesEnded = false
+        fingersWatch.delegate = self
+        fingersWatch.onDown = { [weak self] count in self?.fingerCameDown(of: count) }
+        fingersWatch.onAllUp = { [weak self] in self?.fingersLifted() }
+        addGestureRecognizer(fingersWatch)
         addPointerRecognizers()
         watchKeyboard()
         self.move = move
         self.wheel = wheel
+        self.hold = hold
         applyMode()
     }
 
@@ -257,6 +272,7 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
                 fingerPressing = false
                 onPointer?(cursorPoint, [])
             }
+            endTapPress()
             // Move to the tip first, then press: the press starts where the tip
             // is, not where the Mac's pointer was.
             penStart = recognizer.location(in: self)
@@ -398,6 +414,12 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
 
     private weak var move: UIPanGestureRecognizer?
     private weak var wheel: UIPanGestureRecognizer?
+    private weak var hold: UILongPressGestureRecognizer?
+    /// How long a finger rests before it's a press-and-hold: the Mac's button in direct mode, and in
+    /// trackpad mode a hold of the zoomed view. That one is shorter (half a second felt slow), and the
+    /// finger has to rest more nearly still for it (`applyMode`), so a slow start at moving the pointer isn't one.
+    private static let pressHold: TimeInterval = 0.35
+    private static let viewHold: TimeInterval = 0.25
     /// Where the fingers now down first touched, to tell a pinch from a two-finger scroll.
     private var touchStarts: [(touch: UITouch, start: CGPoint)] = []
     private var foregroundObserver: NSObjectProtocol?
@@ -411,6 +433,10 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
         macRotate?.isEnabled = pinchToMac
         zoomTap?.isEnabled = pinchToMac
         move?.isEnabled = mode == .trackpad
+        hold?.minimumPressDuration = mode == .trackpad ? Self.viewHold : Self.pressHold
+        // A slow start at moving the pointer isn't a hold: there the finger has to rest.
+        hold?.allowableMovement = mode == .trackpad ? 6 : 10
+        if mode != .trackpad { endTapPress() }
         cursor.isHidden = mode == .direct || screenSize == .zero
         updateCursor()
     }
@@ -485,16 +511,21 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
         }
         centerContent()
         if let place, scroll.zoomScale > 1 {
-            let inset = scroll.contentInset
-            let low = CGPoint(x: -inset.left, y: -inset.top)
-            let high = CGPoint(x: max(low.x, scroll.contentSize.width - scroll.bounds.width + inset.right),
-                               y: max(low.y, scroll.contentSize.height - scroll.bounds.height + inset.bottom))
+            let (low, high) = offsetLimits
             scroll.contentOffset = CGPoint(x: (place.centre.x * scroll.contentSize.width - scroll.bounds.width / 2).clamped(low.x, high.x),
                                            y: (place.centre.y * scroll.contentSize.height - scroll.bounds.height / 2).clamped(low.y, high.y))
             // Trackpad: the pointer matters more than the centre (the keyboard just took half the view).
             if mode == .trackpad { follow() }
         }
         updateCursor()
+    }
+
+    /// How far the view can be scrolled each way: the screen's edges, centred where it's smaller than the view.
+    private var offsetLimits: (low: CGPoint, high: CGPoint) {
+        let inset = scroll.contentInset
+        let low = CGPoint(x: -inset.left, y: -inset.top)
+        return (low, CGPoint(x: max(low.x, scroll.contentSize.width - scroll.bounds.width + inset.right),
+                             y: max(low.y, scroll.contentSize.height - scroll.bounds.height + inset.bottom)))
     }
 
     private func centerContent() {
@@ -517,15 +548,15 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
         return CGRect(x: visible.minX * x, y: visible.minY * y, width: visible.width * x, height: visible.height * y)
     }
 
-    /// Trackpad: a pinch can leave the pointer outside what's in view, where a tap would
-    /// click unseen and the next drag would pull the view away to it. The pointer comes
-    /// to the middle of what the pinch chose instead.
+    /// Trackpad: a pinch, or moving the zoomed view, can leave the pointer outside what's
+    /// in view, where a tap would click unseen. The pointer comes to the middle of what is
+    /// in view instead.
     private func bringPointerIntoView() {
         guard mode == .trackpad, screenSize.width > 0 else { return }
         let visible = visibleScreen
         guard visible.width > 1, visible.height > 1, !visible.contains(cursorPoint) else { return }
         cursorPoint = CGPoint(x: visible.midX.rounded(), y: visible.midY.rounded())
-        onPointer?(cursorPoint, [])
+        onPointer?(cursorPoint, tapPressing ? .left : [])
         updateCursor()
     }
 
@@ -556,7 +587,7 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
     func macPointer(at point: CGPoint?, onScreen: Bool) {
         guard screenSize.width > 0 else { return }
         pointerOnScreen = onScreen
-        let touching = fingerPressing || penDown || Self.uptime - touchedAt < 1.5
+        let touching = fingerPressing || tapPressing || penDown || Self.uptime - touchedAt < 1.5
         if onScreen, let point, !touching {
             cursorPoint = CGPoint(x: point.x.clamped(0, screenSize.width - 1), y: point.y.clamped(0, screenSize.height - 1))
         }
@@ -581,7 +612,7 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
         CATransaction.commit()
     }
 
-    /// Keeps the pointer in view while zoomed in.
+    /// Brings the pointer into view while zoomed in, when the view changes shape (the keyboard, a turn).
     private func follow() {
         let point = content.convert(viewPoint(cursorPoint), from: self)
         let margin: CGFloat = 40 / scroll.zoomScale
@@ -592,7 +623,10 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
     // MARK: Touches
 
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
-        if mode == .direct { cursorPoint = screenPoint(recognizer.location(in: self)); updateCursor() }
+        // Trackpad: the press may go on into a drag (`tapPress`).
+        guard mode == .direct else { return tapPress() }
+        cursorPoint = screenPoint(recognizer.location(in: self))
+        updateCursor()
         onClick?(cursorPoint, .left)
     }
 
@@ -601,53 +635,136 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
         onClick?(cursorPoint, .right)
     }
 
-    /// Trackpad: the finger's travel moves the pointer, a little faster than 1:1.
+    /// Trackpad: the finger's travel moves the pointer, a little faster than 1:1; with the
+    /// button down when it came back down just after a tap.
     @objc private func moved(_ recognizer: UIPanGestureRecognizer) {
         if recognizer.state == .began { bringPointerIntoView() }
         guard recognizer.state == .changed else { return }
         let translation = recognizer.translation(in: self)
         recognizer.setTranslation(.zero, in: self)
-        movePointer(by: translation, buttons: [])
+        movePointer(by: translation, buttons: tapPressing ? .left : [])
     }
 
+    /// The pointer stays within what's in view: a zoomed-in view never moves under it by
+    /// itself (it used to follow the pointer at its edges, which moved the screen when the
+    /// pointer was what was meant). Holding, then dragging, moves the view (`held`).
     private func movePointer(by translation: CGPoint, buttons: ScreenButtons) {
         guard content.frame.width > 0 else { return }
         let pixelsPerPoint = screenSize.width / content.frame.width
         let speed: CGFloat = 1.6
-        cursorPoint = CGPoint(x: (cursorPoint.x + translation.x * pixelsPerPoint * speed).clamped(0, screenSize.width - 1),
-                              y: (cursorPoint.y + translation.y * pixelsPerPoint * speed).clamped(0, screenSize.height - 1))
+        var limit = CGRect(origin: .zero, size: screenSize)
+        let visible = visibleScreen
+        if scroll.zoomScale > 1.01, visible.width > 1, visible.height > 1, visible.contains(cursorPoint) { limit = visible }
+        cursorPoint = CGPoint(x: (cursorPoint.x + translation.x * pixelsPerPoint * speed).clamped(limit.minX, limit.maxX - 1),
+                              y: (cursorPoint.y + translation.y * pixelsPerPoint * speed).clamped(limit.minY, limit.maxY - 1))
         onPointer?(cursorPoint, buttons)
-        follow()
         updateCursor()
     }
 
-    /// Press-and-hold, then drag: the left button stays down until the finger lifts.
+    /// What a press-and-hold has turned into, until the finger lifts.
+    private enum Hold {
+        /// Direct: the left button is down where the finger is.
+        case press
+        /// Trackpad, zoomed in: the view moves with the finger.
+        case view
+        /// Trackpad otherwise: the pointer moves, as if the finger hadn't paused first (a drag, after a tap).
+        case pointer
+    }
+    private var holding: Hold?
+
+    /// Press-and-hold, then drag. Direct: the left button stays down until the finger lifts.
+    /// Trackpad: a zoomed-in view moves with the finger.
     @objc private func held(_ recognizer: UILongPressGestureRecognizer) {
         let location = recognizer.location(in: self)
         switch recognizer.state {
         case .began:
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            if mode == .direct { cursorPoint = screenPoint(location) }
             lastDragLocation = location
-            fingerPressing = true
-            onPointer?(cursorPoint, .left)
-            updateCursor()
-        case .changed:
             if mode == .direct {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                holding = .press
+                cursorPoint = screenPoint(location)
+                fingerPressing = true
+                onPointer?(cursorPoint, .left)
+                updateCursor()
+            } else if !tapPressing, scroll.zoomScale > 1.01 {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                holding = .view
+            } else {
+                holding = .pointer
+                bringPointerIntoView()
+            }
+        case .changed:
+            let travel = CGPoint(x: location.x - lastDragLocation.x, y: location.y - lastDragLocation.y)
+            lastDragLocation = location
+            switch holding {
+            case .press:
                 cursorPoint = screenPoint(location)
                 onPointer?(cursorPoint, .left)
                 updateCursor()
-            } else {
-                movePointer(by: CGPoint(x: location.x - lastDragLocation.x, y: location.y - lastDragLocation.y), buttons: .left)
+            case .view:
+                let (low, high) = offsetLimits
+                scroll.contentOffset = CGPoint(x: (scroll.contentOffset.x - travel.x).clamped(low.x, high.x),
+                                               y: (scroll.contentOffset.y - travel.y).clamped(low.y, high.y))
+            case .pointer:
+                movePointer(by: travel, buttons: tapPressing ? .left : [])
+            case nil:
+                break
             }
-            lastDragLocation = location
         case .ended, .cancelled, .failed:
             // The Pencil may have let go of this press already.
-            if fingerPressing { onPointer?(cursorPoint, []) }
-            fingerPressing = false
+            if holding == .press, fingerPressing { onPointer?(cursorPoint, []) }
+            if holding == .press { fingerPressing = false }
+            // The pointer comes along if the view left it behind.
+            if holding == .view { bringPointerIntoView() }
+            holding = nil
         default:
             break
         }
+    }
+
+    // MARK: Tap, then drag
+
+    /// Trackpad: a tap presses the Mac's button at once and lets go this much later, unless a
+    /// finger comes back down first. Then the button stays down for as long as that finger does:
+    /// moving it drags (a window, a selection), as tap-and-drag does on a laptop's trackpad, and
+    /// lifting it without moving makes the second click of a double-click.
+    private static let tapDragWindow: TimeInterval = 0.2
+    /// A tap has the Mac's button down.
+    private var tapPressing = false
+    /// The button comes up by itself when the window runs out; not once a finger is back down.
+    private var tapReleaseDue = false
+    private var tapPressCount = 0
+
+    private func tapPress() {
+        endTapPress()
+        tapPressing = true
+        tapReleaseDue = true
+        tapPressCount += 1
+        onPointer?(cursorPoint, .left)
+        let press = tapPressCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.tapDragWindow) { [weak self] in
+            guard let self, self.tapPressCount == press, self.tapReleaseDue else { return }
+            self.endTapPress()
+        }
+    }
+
+    private func endTapPress() {
+        tapReleaseDue = false
+        guard tapPressing else { return }
+        tapPressing = false
+        onPointer?(cursorPoint, [])
+    }
+
+    /// A finger came down, `count` now on the glass. One, soon after a tap: the button waits
+    /// for it. A second finger is a scroll, a pinch or a right-click, none of them a drag.
+    private func fingerCameDown(of count: Int) {
+        guard tapPressing else { return }
+        if count == 1 { tapReleaseDue = false } else { endTapPress() }
+    }
+
+    /// The last finger lifted: a button that waited for it comes up.
+    private func fingersLifted() {
+        if tapPressing, !tapReleaseDue { endTapPress() }
     }
 
     // MARK: Pinch or scroll
@@ -807,7 +924,15 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
 
     override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
-        if newWindow == nil { stopMomentum() }
+        if newWindow == nil { stopMomentum(); endTapPress() }
+    }
+
+    /// A scroll view turns its own pan back on when it joins a window. In trackpad mode it has to
+    /// stay off: left on, it took one-finger drags on a zoomed-in screen, and the view moved in
+    /// place of the pointer. (A view made once the screen's size was known was never told again.)
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { applyMode() }
     }
 
     // MARK: Pinch and rotate for the Mac
@@ -1250,4 +1375,40 @@ struct ScreenCanvas: UIViewRepresentable {
     static func dismantleUIView(_ view: ScreenCanvasView, coordinator: ()) {
         _ = view.resignFirstResponder()
     }
+}
+
+/// Sees every finger come down and lift. It recognizes nothing and stands in no other
+/// recognizer's way, so it is told about touches the others have already claimed.
+private final class FingerWatcher: UIGestureRecognizer {
+    /// A finger came down; how many are down now.
+    var onDown: ((Int) -> Void)?
+    /// The last of them lifted, or the touches were taken away.
+    var onAllUp: (() -> Void)?
+    private var down = Set<UITouch>()
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        for touch in touches where down.insert(touch).inserted { onDown?(down.count) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches) }
+
+    private func lifted(_ touches: Set<UITouch>) {
+        guard !down.isEmpty else { return }
+        down.subtract(touches)
+        guard down.isEmpty else { return }
+        onAllUp?()
+        state = .failed
+    }
+
+    /// Turned off, or its view gone, with fingers still down.
+    override func reset() {
+        super.reset()
+        guard !down.isEmpty else { return }
+        down.removeAll()
+        onAllUp?()
+    }
+
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 }

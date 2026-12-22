@@ -5,6 +5,30 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
+## Unreleased
+
+### Fixed
+
+* **iPhone and iPad: in Trackpad mode, dragging on a zoomed-in screen moves
+  the pointer again.** A scroll view turns its own one-finger pan back on when
+  it joins a window, and a screen view made after the screen's size was known
+  never turned it off again. One-finger drags on a zoomed-in screen then moved
+  the view and never the pointer. The view now sets its touch mode again
+  whenever it joins a window.
+
+### Changed
+
+* **iPhone and iPad: in Trackpad mode a zoomed-in screen stays still while
+  you move the pointer.** The view used to follow the pointer at its edges,
+  which moved the screen when the pointer was what you meant. Now the pointer
+  stops at the edge of what's in view, and the view moves when you press and
+  hold (a quarter of a second, a haptic tap), then drag. Dragging on the Mac
+  in Trackpad mode is now tap, then touch again and drag, as on a laptop's
+  trackpad: a tap holds the button for 0.2 s, and a finger back down within
+  that keeps it down until it lifts. It was press and hold, then drag, which
+  is still how Direct mode does it. A pause before moving the pointer no
+  longer presses the button.
+
 ## 1.5.1
 
 ### Fixed
