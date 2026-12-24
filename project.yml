@@ -498,6 +498,9 @@ targets:
         # refuses clients that carry it (CodeSigning.requirementForOwnTeam).
         Release:
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+          # Set only by scripts/release-mac.sh, to sign by hand with a Developer ID profile. Here and not on its
+          # command line, where it would reach every target: the tools and bundles inside the app take no profile.
+          PROVISIONING_PROFILE_SPECIFIER: $(PASSTHROUGH_MAC_PROFILE)
 
   PassthroughHelper:
     type: tool

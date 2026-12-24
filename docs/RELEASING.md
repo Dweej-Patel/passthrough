@@ -45,6 +45,7 @@ macOS refuses to open an app from the internet unless it is signed with a **Deve
 3. **The certificate as a .p12** (needed unless the key is Admin). Export it from Keychain Access (the certificate with its private key) with a password. With it in the workflow, the disk image itself is signed and notarized too, not only the app inside.
 4. **A bundle ID base for downloads**, such as `com.example.passthrough`, registered to (or available to) the team. See `Config/Identity.xcconfig`. It names things on the Mac only (keychain items, the helper's launchd label), so a phone built with another ID still pairs. Register the App ID `<base>.mac` (Certificates, IDs & Profiles ▸ Identifiers ▸ **+**, no capabilities).
 5. **The Developer ID provisioning profile** (needed unless the key is Admin). Certificates, IDs & Profiles ▸ Profiles ▸ **+** ▸ *Developer ID*, the App ID `<base>.mac`, the certificate from step 1. Download the `.provisionprofile`. It lasts as long as the certificate; make a new one when you renew it.
+   With it, the build uses only this profile and the certificate from step 3. Without it, Xcode also makes a *development* certificate on every run (listed as *Created via API*), until the team reaches Apple's limit and the build fails with "Your account has reached the maximum number of certificates". Revoking those is safe: their private keys went with the CI machines.
 
 #### Where the secrets go: the `release` environment
 
