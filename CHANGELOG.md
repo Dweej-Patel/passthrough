@@ -5,10 +5,24 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
-## Unreleased
+## 1.6.0
+
+### Added
+
+* **iPhone and iPad: the Mac widget can show any paired Mac, and its shells.**
+  Touch and hold the widget, choose *Edit Widget*, and pick a Mac; left as it
+  is, it follows the Mac selected in the app. New medium and large sizes list
+  the Mac's running shells, those that need you first, and tapping one opens
+  it. Shell names are hidden while the phone is locked.
+* **`./passthrough iphone install` asks before starting from scratch.** If the
+  app was removed from the device since this Mac installed it, its pairings and
+  settings are gone, so the script says so and asks first (`--yes` agrees).
 
 ### Fixed
 
+* **iPhone and iPad: the widgets and Control Center buttons are back.** The
+  widget extension crashed whenever iOS loaded it, so they were missing from
+  the widget gallery.
 * **iPhone and iPad: in Trackpad mode, dragging on a zoomed-in screen moves
   the pointer again.** A scroll view turns its own one-finger pan back on when
   it joins a window, and a screen view made after the screen's size was known
