@@ -20,9 +20,11 @@
 #   BUILD_NUMBER            CFBundleVersion (default 1)
 #   OUT                     output folder (default build/release)
 #   DEVELOPER_ID_PROFILE    a Developer ID provisioning profile (.provisionprofile) for <PASSTHROUGH_ID>.mac, made in
-#                           Certificates, IDs & Profiles. With it, the export signs manually with that profile and the
-#                           Developer ID Application certificate in the keychain; without it, Xcode fetches or creates
-#                           the profile itself, which an API key may do only with the Admin role.
+#                           Certificates, IDs & Profiles. With it, the archive and the export both sign manually with that
+#                           profile and the Developer ID Application certificate in the keychain, and Xcode never asks
+#                           Apple for a certificate; without it, Xcode fetches or creates the profile itself, which an
+#                           API key may do only with the Admin role, and archives with a development certificate. On a
+#                           fresh CI machine that is a new one every run, until the team reaches Apple's limit.
 #
 # The push key (PASSTHROUGH_PUSH_KEY_FILE) is never built in: anyone with the app could read it and send pushes as
 # your team. Downloads send no phone notifications.
@@ -105,11 +107,27 @@ settings=(
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 )
 
+if [ -n "$PROFILE_UUID" ]; then
+  identities="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+  grep -q "Developer ID Application: .*($TEAM)" <<< "$identities" \
+    || die "DEVELOPER_ID_PROFILE needs team $TEAM's Developer ID Application certificate, with its private key, in the keychain."
+  # No -allowProvisioningUpdates: with it, Xcode makes a development certificate on every machine that has none.
+  # PASSTHROUGH_MAC_PROFILE reaches only the app (project.yml).
+  settings+=(
+    CODE_SIGN_STYLE=Manual
+    CODE_SIGN_IDENTITY="Developer ID Application"
+    PASSTHROUGH_MAC_PROFILE="$PROFILE_UUID"
+  )
+  archive_provisioning=()
+else
+  archive_provisioning=(-allowProvisioningUpdates ${auth[@]+"${auth[@]}"})
+fi
+
 step "Archiving PassthroughMac (Release) $VERSION ($BUILD_NUMBER)"
 if ! xcodebuild archive \
   -project Passthrough.xcodeproj -scheme PassthroughMac -configuration Release \
   -destination 'generic/platform=macOS' -archivePath "$ARCHIVE" \
-  -onlyUsePackageVersionsFromResolvedFile -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} \
+  -onlyUsePackageVersionsFromResolvedFile ${archive_provisioning[@]+"${archive_provisioning[@]}"} \
   "${settings[@]}" > "$OUT/archive.log" 2>&1; then
   grep -E 'error:' "$OUT/archive.log" | head -n 20 >&2 || true
   tail -n 20 "$OUT/archive.log" >&2
