@@ -6,7 +6,12 @@ import WidgetKit
 /// constants: WidgetKit reads them when it lists the widget.
 struct MacWidgetIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Mac"
+    #if PT_REMOTE
+    // The App Store refuses an intent description that contains "Mac" (docs/APP_STORE.md).
+    static let description = IntentDescription("Choose which computer the widget shows.")
+    #else
     static let description = IntentDescription("Choose which Mac the widget shows.")
+    #endif
     /// A widget's setting, not something to run from Shortcuts.
     static let isDiscoverable = false
 

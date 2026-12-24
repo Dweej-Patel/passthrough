@@ -93,7 +93,7 @@ its own "could not prove it is paired" message.
    again). The upload refuses App Intent descriptions that contain "Mac". Each upload
    needs its own build number: add `CURRENT_PROJECT_VERSION=<n>` to the
    `xcodebuild archive` command (Remote's Info.plists take it). The last
-   upload was 1.1 (4), so the next is 5. A new version
+   upload was 1.2 (5), so the next is 6. A new version
    for review needs a higher version too: raise `CFBundleShortVersionString`
    in project.yml for both PassthroughRemote and PassthroughRemoteWidgets.
 7. **TestFlight** internal first, then external for a Beta App Review read,
