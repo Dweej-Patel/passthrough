@@ -720,6 +720,8 @@ final class ShellModel: ObservableObject {
         size = (cols, rows)
         openWhenReady = false
         reattachIfRefused = false
+        // Opened again, so it's still running (the request to end it was lost): when it exits, its log shows.
+        endingHere.remove(id)
         if !openTabs.contains(id) { openTabs.append(id) }
         activeSession = id
         detachedSession = nil
