@@ -26,8 +26,9 @@ rebuild** notes first. The Mac and phone apps update together.
   in Trackpad mode is now tap, then touch again and drag, as on a laptop's
   trackpad: a tap holds the button for 0.2 s, and a finger back down within
   that keeps it down until it lifts. It was press and hold, then drag, which
-  is still how Direct mode does it. A pause before moving the pointer no
-  longer presses the button.
+  is still how Direct mode does it. While something is being dragged, a
+  zoomed-in view still follows the pointer past its edge. A pause before
+  moving the pointer no longer presses the button.
 
 ## 1.5.1
 

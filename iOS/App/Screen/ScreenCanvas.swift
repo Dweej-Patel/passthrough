@@ -612,7 +612,7 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
         CATransaction.commit()
     }
 
-    /// Brings the pointer into view while zoomed in, when the view changes shape (the keyboard, a turn).
+    /// Brings the pointer into view while zoomed in: when the view changes shape (the keyboard, a turn), and in a drag.
     private func follow() {
         let point = content.convert(viewPoint(cursorPoint), from: self)
         let margin: CGFloat = 40 / scroll.zoomScale
@@ -645,19 +645,21 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
         movePointer(by: translation, buttons: tapPressing ? .left : [])
     }
 
-    /// The pointer stays within what's in view: a zoomed-in view never moves under it by
+    /// The pointer stays within what's in view: a zoomed-in view doesn't move under it by
     /// itself (it used to follow the pointer at its edges, which moved the screen when the
-    /// pointer was what was meant). Holding, then dragging, moves the view (`held`).
+    /// pointer was what was meant). Holding, then dragging, moves the view (`held`). With the
+    /// button down the view does follow, or nothing could be dragged or selected past its edge.
     private func movePointer(by translation: CGPoint, buttons: ScreenButtons) {
         guard content.frame.width > 0 else { return }
         let pixelsPerPoint = screenSize.width / content.frame.width
         let speed: CGFloat = 1.6
         var limit = CGRect(origin: .zero, size: screenSize)
         let visible = visibleScreen
-        if scroll.zoomScale > 1.01, visible.width > 1, visible.height > 1, visible.contains(cursorPoint) { limit = visible }
+        if buttons.isEmpty, scroll.zoomScale > 1.01, visible.width > 1, visible.height > 1, visible.contains(cursorPoint) { limit = visible }
         cursorPoint = CGPoint(x: (cursorPoint.x + translation.x * pixelsPerPoint * speed).clamped(limit.minX, limit.maxX - 1),
                               y: (cursorPoint.y + translation.y * pixelsPerPoint * speed).clamped(limit.minY, limit.maxY - 1))
         onPointer?(cursorPoint, buttons)
+        if !buttons.isEmpty { follow() }
         updateCursor()
     }
 
@@ -671,6 +673,10 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
         case pointer
     }
     private var holding: Hold?
+    /// Trackpad: where a hold began, while it may still be a slow tap (one finger, not moved
+    /// further than `holdSlop`): lifted then, it clicks. Nil once it's something else.
+    private var slowTapStart: CGPoint?
+    private static let holdSlop: CGFloat = 6
 
     /// Press-and-hold, then drag. Direct: the left button stays down until the finger lifts.
     /// Trackpad: a zoomed-in view moves with the finger.
@@ -689,11 +695,21 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
             } else if !tapPressing, scroll.zoomScale > 1.01 {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 holding = .view
+                slowTapStart = location
             } else {
                 holding = .pointer
+                // Just after a tap the button is down already, and lifting lets go of it.
+                slowTapStart = tapPressing ? nil : location
                 bringPointerIntoView()
             }
         case .changed:
+            if let start = slowTapStart {
+                // A finger wobbles as it lifts: neither the view nor the pointer moves for that.
+                guard hypot(location.x - start.x, location.y - start.y) > Self.holdSlop else { return }
+                slowTapStart = nil
+                lastDragLocation = location
+                return
+            }
             let travel = CGPoint(x: location.x - lastDragLocation.x, y: location.y - lastDragLocation.y)
             lastDragLocation = location
             switch holding {
@@ -717,6 +733,8 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
             // The pointer comes along if the view left it behind.
             if holding == .view { bringPointerIntoView() }
             holding = nil
+            if slowTapStart != nil, recognizer.state == .ended { tapPress() }
+            slowTapStart = nil
         default:
             break
         }
@@ -758,6 +776,7 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
     /// A finger came down, `count` now on the glass. One, soon after a tap: the button waits
     /// for it. A second finger is a scroll, a pinch or a right-click, none of them a drag.
     private func fingerCameDown(of count: Int) {
+        if count > 1 { slowTapStart = nil }
         guard tapPressing else { return }
         if count == 1 { tapReleaseDue = false } else { endTapPress() }
     }
