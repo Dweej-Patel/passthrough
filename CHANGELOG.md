@@ -5,6 +5,16 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
+## Unreleased
+
+### Fixed
+
+* **iPhone and iPad: End session closes the tab at once.** Ending a shell from
+  its tab left "Session ended — read-only" on screen until you closed it too,
+  and the shell stayed in the list as exited. Now the next tab shows (or the
+  terminal closes, with none left), and the shell leaves the list once the
+  computer says it has ended. A shell that exits by itself still shows its log.
+
 ## 1.5.1
 
 ### Fixed

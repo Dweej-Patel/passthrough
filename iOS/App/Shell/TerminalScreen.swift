@@ -403,7 +403,7 @@ struct TerminalScreen: View {
             if isEnded {
                 Button { closeTab(id) } label: { Label("Remove", systemImage: "trash") }
             } else {
-                Button(role: .destructive) { shell.close(id) } label: { Label("End session", systemImage: "xmark") }
+                Button(role: .destructive) { closeTab(id) } label: { Label("End session", systemImage: "xmark") }
             }
         }
     }
@@ -466,7 +466,8 @@ struct TerminalScreen: View {
         }
     }
 
-    /// Closes `id`'s tab and shows another, or leaves the terminal when none is left.
+    /// Closes `id`'s tab (ending its session if it runs) and shows another, or leaves the
+    /// terminal when none is left.
     private func closeTab(_ id: String) {
         let wasShown = id == controller.shown
         shell.close(id)
