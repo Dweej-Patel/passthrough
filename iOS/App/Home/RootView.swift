@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import WidgetKit
 import PassthroughCore
 import PassthroughUI
 
@@ -143,6 +144,7 @@ private struct UIKitCover<ID: Hashable, Content: View>: UIViewControllerRepresen
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var lock: AppLock
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var router = ShellRouter()
     @ObservedObject private var links = PendingLinks.shared
     @State private var tab: RootTab = Self.demoTab ?? .mac
@@ -192,8 +194,25 @@ struct RootView: View {
         }
     }
 
-    var body: some View {
+    /// The Home Screen widgets: their shell names, and the Macs they show kept watched. Apart from
+    /// `body`'s chain, which is already as long as the compiler type-checks in reasonable time.
+    private var withWidgets: some View {
         presented
+            .onAppear(perform: setUpWidgets)
+            // Back in the app: a widget may have been added or set to another Mac meanwhile.
+            .onChange(of: scenePhase) { _, phase in if phase == .active { pinWidgetMacs() } }
+            .onChange(of: lock.isUnlocked) { _, unlocked in if unlocked { pinWidgetMacs() } }
+    }
+
+    private func setUpWidgets() {
+        MacActivityController.shared.sessionTitle = { [shell = model.shell] session, macID in
+            shell.sessionNames.title(session.id, on: macID ?? shell.selectedMacID, fallback: session.title)
+        }
+        pinWidgetMacs()
+    }
+
+    var body: some View {
+        withWidgets
         #if DEBUG
         .task {
             // The demo screen opens once the demo Mac is reachable (after the app lock opens), and a moment after
@@ -372,9 +391,10 @@ extension RootView {
         let shell = model.shell
         guard !shell.macs.isEmpty || !model.pairedClients.isEmpty else { return MacActivityController.shared.clear() }
         let controller = MacActivityController.shared
-        controller.adoptUntagged(selectedMacID: shell.selectedMacID, paired: model.pairedClients.map { client in
+        let paired = model.pairedClients.map { client in
             (id: client.id, name: shell.macs.first(where: { $0.macID == client.id })?.macName ?? client.shell?.macName ?? client.name)
-        })
+        }
+        controller.adoptUntagged(selectedMacID: shell.selectedMacID, paired: paired)
         let selected: MacActivityController.Seen?
         switch shell.reach {
         case .ready: selected = seen(reachable: true)
@@ -398,6 +418,28 @@ extension RootView {
             }
         }
         controller.refresh(selected: selected, selection: (shell.selectedMacID, shell.selectedMacName), activity: activity)
+
+        // Widgets set to one Mac: the selected Mac and every watched one, as heard now. A watched
+        // Mac counts once it sent its sessions (they follow its state): one still being dialled
+        // starts out as not reachable with nothing heard, and would mark its widget out of reach
+        // and then empty its shell list at every launch. Until then the widget keeps what it had.
+        var heard: [MacActivityController.Seen] = selected.map { [$0] } ?? []
+        for (id, seen) in shell.watcher.seen where id != shell.selectedMacID && seen.sessions != nil {
+            let name = shell.macs.first(where: { $0.macID == id })?.macName
+                ?? model.pairedClients.first(where: { $0.id == id })?.name ?? "Mac"
+            heard.append(.init(macID: id, macName: name, reachable: seen.reachable, lastHeard: seen.lastHeard,
+                               state: seen.state, sessions: seen.sessions ?? []))
+        }
+        controller.refreshMacs(paired: paired, seen: heard)
+    }
+
+    /// Keeps watching the Macs Home Screen widgets are set to, so they stay current while the app is open.
+    private func pinWidgetMacs() {
+        WidgetCenter.shared.getCurrentConfigurations { result in
+            guard case .success(let widgets) = result else { return }
+            let ids = Set(widgets.compactMap { $0.widgetConfigurationIntent(of: MacWidgetIntent.self)?.chosenMacID })
+            DispatchQueue.main.async { model.shell.pinWidgetMacs(ids) }
+        }
     }
 }
 

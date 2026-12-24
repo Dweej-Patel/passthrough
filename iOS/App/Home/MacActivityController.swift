@@ -28,6 +28,10 @@ final class MacActivityController {
     static let awakeGrace: TimeInterval = 15
 
     private var lastSnapshot = MacSnapshot.load()
+    /// What widgets set to one Mac show, by Mac ID, as last written.
+    private var lastByMac = MacSnapshot.loadByMac()
+    /// What this phone shows a session as (the name given here, else the Mac's title), on a Mac. Set by the app.
+    var sessionTitle: (ShellSessionInfo, _ macID: String?) -> String = { session, _ in session.title }
     private var awaitingAwakeUntil: Date?
     private var lastSeen: Seen?
     private var lastSelected: Seen?
@@ -188,26 +192,55 @@ final class MacActivityController {
         lastSeen = nil
         MacSnapshot.clear()
         lastSnapshot = nil
+        lastByMac = [:]
         WidgetCenter.shared.reloadTimelines(ofKind: MacSnapshot.widgetKind)
     }
 
-    private func writeSnapshot(_ seen: Seen) {
-        let state = seen.state
-        var snapshot = MacSnapshot(
-            macID: seen.macID, macName: seen.macName, reachable: seen.reachable, awake: state?.awake == true,
-            awakeUntil: Self.until(state), battery: state?.battery, charging: state?.charging == true,
-            vpnOn: state?.vpnUp == true, runningShells: seen.sessions.filter(\.running).count,
-            waiting: seen.sessions.filter(\.isAsking).count,
-            updatedAt: seen.reachable ? .now : seen.lastHeard ?? .now)
-        // Out of reach: keep what this Mac last said, marked as such.
-        if !seen.reachable, var previous = lastSnapshot, previous.macID == seen.macID {
-            previous.reachable = false
-            snapshot = previous
+    /// Widgets set to one Mac: writes each paired Mac the app hears from now (`seen`: the selected
+    /// one and those it watches), keeps the others' last snapshots, drops Macs no longer paired,
+    /// and lists the paired Macs for the widget's setting.
+    func refreshMacs(paired: [(id: String, name: String)], seen: [Seen]) {
+        let ids = Set(paired.map(\.id))
+        var byMac = lastByMac.filter { ids.contains($0.key) }
+        for seen in seen {
+            guard let id = seen.macID, ids.contains(id) else { continue }
+            let snapshot = snapshot(seen, previous: byMac[id])
+            if let previous = byMac[id], Self.looksSame(previous, snapshot) { continue }
+            byMac[id] = snapshot
         }
+        let listed = paired.map { MacSnapshot.PairedMac(id: $0.id, name: $0.name) }
+        let listChanged = listed != MacSnapshot.pairedMacs()
+        if listChanged { MacSnapshot.setPairedMacs(listed) }
+        let changed = byMac != lastByMac
+        if changed {
+            lastByMac = byMac
+            MacSnapshot.saveByMac(byMac)
+        }
+        if changed || listChanged { WidgetCenter.shared.reloadTimelines(ofKind: MacSnapshot.widgetKind) }
+    }
+
+    private func writeSnapshot(_ seen: Seen) {
+        let snapshot = snapshot(seen, previous: lastSnapshot)
         if let previous = lastSnapshot, Self.looksSame(previous, snapshot) { return }
         lastSnapshot = snapshot
         snapshot.save()
         WidgetCenter.shared.reloadTimelines(ofKind: MacSnapshot.widgetKind)
+    }
+
+    /// What a widget shows for `seen`. Out of reach: what this Mac last said (`previous`, if it's this Mac's), marked as such.
+    private func snapshot(_ seen: Seen, previous: MacSnapshot?) -> MacSnapshot {
+        if !seen.reachable, var previous, previous.macID == seen.macID {
+            previous.reachable = false
+            return previous
+        }
+        let state = seen.state
+        return MacSnapshot(
+            macID: seen.macID, macName: seen.macName, reachable: seen.reachable, awake: state?.awake == true,
+            awakeUntil: Self.until(state), battery: state?.battery, charging: state?.charging == true,
+            vpnOn: state?.vpnUp == true, runningShells: seen.sessions.filter(\.running).count,
+            waiting: seen.sessions.filter(\.isAsking).count,
+            updatedAt: seen.reachable ? .now : seen.lastHeard ?? .now,
+            shells: MacSnapshot.shells(seen.sessions) { [sessionTitle] in sessionTitle($0, seen.macID) })
     }
 
     /// What the widget shows is the same: don't reload it for a few minutes'

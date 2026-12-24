@@ -124,13 +124,21 @@ final class ShellModel: ObservableObject {
     }
     /// The other paired Macs' sessions and state, while the app is in the foreground.
     let watcher = MacWatcher()
-    /// Macs watched whatever the cap (the Live Activity's Mac).
-    private var watchPinned: Set<String> = []
+    /// Macs watched whatever the cap: the Live Activity's and those Home Screen widgets show.
+    private var watchPinned: Set<String> { activityPinned.union(widgetPinned) }
+    private var activityPinned: Set<String> = []
+    private var widgetPinned: Set<String> = []
     /// Watches the Live Activity's Mac whatever the cap (nil: none).
     func pinWatch(_ macID: String?) {
         let pinned = macID.map { Set([$0]) } ?? []
-        guard pinned != watchPinned else { return }
-        watchPinned = pinned
+        guard pinned != activityPinned else { return }
+        activityPinned = pinned
+        updateWatcher()
+    }
+    /// Watches the Macs widgets are set to show whatever the cap, so they stay current while the app is open.
+    func pinWidgetMacs(_ macIDs: Set<String>) {
+        guard macIDs != widgetPinned else { return }
+        widgetPinned = macIDs
         updateWatcher()
     }
     /// Output for `(session, bytes)`, for the terminal views.
