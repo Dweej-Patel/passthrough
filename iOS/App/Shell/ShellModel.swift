@@ -124,13 +124,21 @@ final class ShellModel: ObservableObject {
     }
     /// The other paired Macs' sessions and state, while the app is in the foreground.
     let watcher = MacWatcher()
-    /// Macs watched whatever the cap (the Live Activity's Mac).
-    private var watchPinned: Set<String> = []
+    /// Macs watched whatever the cap: the Live Activity's and those Home Screen widgets show.
+    private var watchPinned: Set<String> { activityPinned.union(widgetPinned) }
+    private var activityPinned: Set<String> = []
+    private var widgetPinned: Set<String> = []
     /// Watches the Live Activity's Mac whatever the cap (nil: none).
     func pinWatch(_ macID: String?) {
         let pinned = macID.map { Set([$0]) } ?? []
-        guard pinned != watchPinned else { return }
-        watchPinned = pinned
+        guard pinned != activityPinned else { return }
+        activityPinned = pinned
+        updateWatcher()
+    }
+    /// Watches the Macs widgets are set to show whatever the cap, so they stay current while the app is open.
+    func pinWidgetMacs(_ macIDs: Set<String>) {
+        guard macIDs != widgetPinned else { return }
+        widgetPinned = macIDs
         updateWatcher()
     }
     /// Output for `(session, bytes)`, for the terminal views.
@@ -720,6 +728,8 @@ final class ShellModel: ObservableObject {
         size = (cols, rows)
         openWhenReady = false
         reattachIfRefused = false
+        // Opened again, so it's still running (the request to end it was lost): when it exits, its log shows.
+        endingHere.remove(id)
         if !openTabs.contains(id) { openTabs.append(id) }
         activeSession = id
         detachedSession = nil
@@ -776,11 +786,22 @@ final class ShellModel: ObservableObject {
         if viewing != was { client?.setViewing(viewing) }
     }
 
-    /// Ends a running session. A finished one is removed instead (`remove`):
-    /// its tab closes and it's hidden on this phone, since the Mac would refuse to close it again.
+    /// Running sessions this phone asked to end: each is removed once the Mac says it has
+    /// ended. Not before: one the Mac never heard about still runs, and stays listed.
+    private var endingHere: Set<String> = []
+
+    /// Ends a running session, and removes it once it has ended. A finished one is removed
+    /// at once (`remove`): its tab closes and it's hidden on this phone, since the Mac would
+    /// refuse to close it again.
     func close(_ id: String) {
         if hiddenSessions.canRemove(id, ended: ended, sessions: sessions) { return remove(id) }
-        client?.close(id)
+        if let client {
+            endingHere.insert(id)
+            client.close(id)
+        }
+        #if DEBUG
+        if Self.demoState != nil { endingHere.insert(id); demoEnd(id) }
+        #endif
         ended.forget(id)
         openTabs.removeAll { $0 == id }
         if activeSession == id { activeSession = nil }
@@ -795,6 +816,7 @@ final class ShellModel: ObservableObject {
             hiddenSessions.hide(id, on: mac)
             saveHiddenSessions()
         }
+        endingHere.remove(id)
         ended.forget(id)
         openTabs.removeAll { $0 == id }
         if activeSession == id { activeSession = nil }
@@ -1009,6 +1031,8 @@ final class ShellModel: ObservableObject {
             openTabs.removeAll { !ids.contains($0) && $0 != kept }
             if let active = activeSession, !ids.contains(active), active != kept { activeSession = nil }
             if let detached = detachedSession, !ids.contains(detached) { detachedSession = nil }
+            endingHere.formIntersection(ids)
+            for session in list where !session.running && endingHere.contains(session.id) { remove(session.id) }
         case let .opened(id):
             if !openTabs.contains(id) { openTabs.append(id) }
             reattachIfRefused = false
@@ -1037,6 +1061,7 @@ final class ShellModel: ObservableObject {
             replayFinished.send(session)
         case let .ended(session, exitStatus):
             ended.ended(session, exitStatus: exitStatus)
+            if endingHere.contains(session) { remove(session) }
             client?.list()
         case let .detached(session):
             // Another connection took it over; don't take it back on reconnect.
@@ -1624,6 +1649,22 @@ extension ShellModel {
         streamStarting.send((id, false))
         activeSession = id
         output.send((id, Self.demoOutput))
+    }
+
+    /// The demo Mac's answer to ending a session: it says so a moment later, then lists it as finished.
+    fileprivate func demoEnd(_ id: String) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self else { return }
+            self.handle(.ended(session: id, exitStatus: 1), generation: self.generation)
+            let list = self.sessions.map { info in
+                var info = info
+                if info.id == id { info.running = false; info.exitStatus = 1 }
+                return info
+            }
+            if let mac = self.selectedMacID { Self.demoSessions[mac] = list }
+            self.handle(.sessions(list), generation: self.generation)
+        }
     }
 
     fileprivate func demoReplay(_ id: String) {

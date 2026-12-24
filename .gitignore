@@ -24,6 +24,11 @@ docs/screenshots/
 Vendor/hev-socks5-tunnel/
 # Remote Desktop engine SOURCE and build trees; fetch and build with scripts/build-freerdp.sh.
 Vendor/freerdp-src/
+# What scripts/build-freerdp.sh builds and writes from them.
+Vendor/FreeRDP/FreeRDP.xcframework/
+Vendor/FreeRDP/SOURCES.lock
+Vendor/FreeRDP/SIZE.md
+Vendor/FreeRDP/exports-*.txt
 Vendor/vpn-engines-src/
 build-ios/
 build-device/
