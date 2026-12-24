@@ -207,7 +207,7 @@ struct ScreenView: View, Equatable {
 
     private var padHint: String {
         mode == .trackpad
-            ? "Drag to move · tap to click · three fingers switch desktops · or use a trackpad"
+            ? "Drag to move · tap to click · tap, then drag to drag · three fingers switch desktops · or use a trackpad"
             : model.pinchesMac ? "Tap to click · hold to drag · three-finger double-tap to zoom · or use a trackpad"
             : "Tap to click · hold to drag · pinch to zoom · or use a trackpad"
     }
@@ -224,7 +224,7 @@ struct ScreenView: View, Equatable {
                         Text(slow).font(.caption2).foregroundStyle(PTTheme.warning).lineLimit(2).multilineTextAlignment(.center)
                     } else {
                         Text(model.macHidden ? "Hidden on \(model.macName)'s own display"
-                             : mode == .trackpad ? "Drag to move · tap to click · hold to drag" : "Tap to click · hold to drag")
+                             : mode == .trackpad ? "Drag to move · tap to click · tap, then drag to drag" : "Tap to click · hold to drag")
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
