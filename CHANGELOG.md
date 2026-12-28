@@ -50,6 +50,9 @@ rebuild** notes first. The Mac and phone apps update together.
   macOS took the key away from the red button, so only a click worked.
 * **iPhone: the Mac's name above its screen can be read in light mode.** It
   was black on black.
+* **iPhone and iPad: tapping a notification opens its shell.** The app crashed
+  on every tap: it told iOS the tap was handled from a background thread, and
+  iOS requires the main one.
 
 ## 1.6.0
 
