@@ -16,7 +16,10 @@ public enum LocalTerminalWire {
     public enum Kind: UInt8, Sendable {
         // Terminal to app.
         /// `theme` (JSON `ShellTheme`): the window's colours, for the session it started.
-        case hello = 1, input = 2, resize = 3, theme = 4
+        /// `close` (no payload): the window was closed, so the session it shows ends
+        /// with it. Only a window that shows a session sends it (`attach`): one
+        /// that started its session ends it by going away.
+        case hello = 1, input = 2, resize = 3, theme = 4, close = 5
         // App to terminal.
         case started = 16, output = 17, replayed = 18, ended = 19, refused = 20, sessions = 21
     }
@@ -74,7 +77,10 @@ public enum LocalTerminalWire {
 
     public struct Ended: Codable, Equatable, Sendable {
         public var exitStatus: Int32
-        public init(exitStatus: Int32) { self.exitStatus = exitStatus }
+        /// The session was ended from elsewhere (a phone, the app), not by its
+        /// shell exiting: the window that showed it has nothing left to show.
+        public var asked: Bool?
+        public init(exitStatus: Int32, asked: Bool? = nil) { self.exitStatus = exitStatus; self.asked = asked }
     }
 
     public struct Refused: Codable, Equatable, Sendable {

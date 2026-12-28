@@ -267,7 +267,7 @@ final class LocalTerminalTests: XCTestCase {
         wait("the session ends with its window") { self.running.isEmpty }
     }
 
-    func testAWindowShowsAPhonesSessionAndLeavingItKeepsItRunning() throws {
+    func testAWindowShowsAPhonesSessionAndClosingItEndsIt() throws {
         let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
         let phone = SharedSessionTests.Client()
         try manager.attach(id, client: phone, cols: 80, rows: 24)
@@ -285,10 +285,32 @@ final class LocalTerminalTests: XCTestCase {
 
         mac.close()
         wait("the window's client stops") { mac.outcome == .detached }
-        wait("the Mac no longer shows it") { self.manager.details.first?.macViewers == 0 }
-        XCTAssertEqual(running.map(\.id), [id], "a session the window only showed carries on")
-        manager.input(id, Data("echo after-$((6+6))\n".utf8), from: phone)
-        wait("the phone still uses it") { phone.text.contains("after-12") }
+        wait("the session ends with the window that showed it") { self.running.isEmpty }
+        XCTAssertTrue(manager.wasAskedToEnd(id))
+    }
+
+    func testASessionEndedElsewhereTellsItsWindows() throws {
+        // The window that started it, and one that shows it.
+        let owner = window()
+        owner.run(socketPath, .hook)
+        wait("started") { self.running.count == 1 }
+        let id = try XCTUnwrap(running.first?.id)
+        let shown = window()
+        shown.run(socketPath, .attach, session: id, token: access.grant(session: id, plain: false))
+        wait("shown in a second window") { self.manager.details.first?.macViewers == 2 }
+
+        // As End Session on a phone or in the app.
+        manager.close(id)
+        wait("the window that started it hears it was ended, not that its shell exited") { owner.outcome == .endedElsewhere }
+        wait("and so does the one that showed it") { shown.outcome == .endedElsewhere }
+    }
+
+    func testAShellThatExitsByItselfWasNotAskedToEnd() {
+        let mac = window()
+        mac.run(socketPath, .hook)
+        wait("started") { self.running.count == 1 }
+        mac.type("exit 3\r")
+        wait("its own exit status") { mac.outcome == .ended(3) }
     }
 
     func testCtrlBackslashTwiceLeavesASessionTheWindowOnlyShows() throws {

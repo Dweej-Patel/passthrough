@@ -239,6 +239,11 @@ public final class ShellSessionManager: @unchecked Sendable {
     private let queue = DispatchQueue(label: "passthrough.shell.sessions")
     /// Where attachments and `onChange` are called, in the order they were queued.
     private let callouts = DispatchQueue(label: "passthrough.shell.callouts")
+    /// The sessions someone asked to end (`close` and the like), until they are
+    /// forgotten: a shell that exited by itself is not among them. Under its
+    /// own lock, so a client can ask from a callout (`wasAskedToEnd`).
+    private let askedLock = NSLock()
+    private var askedToEnd: Set<String> = []
     private var table: [String: Session] = [:]
     private var order: [String] = []
     /// Sessions `open` is starting outside the queue, counted toward the cap.
@@ -628,8 +633,21 @@ public final class ShellSessionManager: @unchecked Sendable {
     public func close(_ id: String) {
         queue.async { [self] in
             guard let session = table[id], session.running else { return }
-            session.process.terminate()
+            end(session)
         }
+    }
+
+    /// Whether the session ended, or is ending, because it was asked to (a phone,
+    /// the app, or the window that showed it), not because its shell exited
+    /// by itself. Safe to ask from a callout.
+    public func wasAskedToEnd(_ id: String) -> Bool {
+        askedLock.withLock { askedToEnd.contains(id) }
+    }
+
+    /// Queue-confined: hangs up `session`, noting that it was asked to.
+    private func end(_ session: Session) {
+        askedLock.withLock { _ = askedToEnd.insert(session.id) }
+        session.process.terminate()
     }
 
     /// Hangs up every running session `phoneID` opened (it was revoked). They
@@ -638,7 +656,7 @@ public final class ShellSessionManager: @unchecked Sendable {
     public func closeSessions(openedBy phoneID: String) {
         queue.async { [self] in
             for session in table.values where session.running && session.openedBy == phoneID {
-                session.process.terminate()
+                end(session)
             }
         }
     }
@@ -646,7 +664,7 @@ public final class ShellSessionManager: @unchecked Sendable {
     /// Ends every session and returns once their transcripts are finished (or
     /// after a few seconds, if a process will not die).
     public func closeAll() {
-        queue.sync { for session in table.values where session.running { session.process.terminate() } }
+        queue.sync { for session in table.values where session.running { end(session) } }
         let deadline = Date().addingTimeInterval(Self.closeTimeout)
         while queue.sync(execute: { table.values.contains { $0.running } }), Date() < deadline {
             Thread.sleep(forTimeInterval: 0.01)
@@ -1039,6 +1057,7 @@ public final class ShellSessionManager: @unchecked Sendable {
     private func remove(_ id: String) {
         table[id] = nil
         order.removeAll { $0 == id }
+        askedLock.withLock { _ = askedToEnd.remove(id) }
     }
 
     private func notifyChange() {
