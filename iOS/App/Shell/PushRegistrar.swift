@@ -79,19 +79,27 @@ final class PushRegistrar: NSObject, ObservableObject {
     }()
 }
 
+/// With completion handlers, not `async`: UIKit requires a tap's completion on
+/// the main thread, and an `async` method's is called from a background one,
+/// which aborted the app on every tap.
 extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// With the app open, a notice still shows (it is about a session not on screen: the Mac doesn't send one otherwise).
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 
     /// A tap opens the session it is about, on its Mac.
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
-        guard let mac = info["mac"] as? String else { return }
+        let mac = info["mac"] as? String
         let session = (info["session"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        await MainActor.run {
-            PendingLinks.shared.open(session.map { AppLink.session($0, mac: mac) } ?? AppLink.mac(mac))
+        DispatchQueue.main.async {
+            if let mac {
+                PendingLinks.shared.open(session.map { AppLink.session($0, mac: mac) } ?? AppLink.mac(mac))
+            }
+            completionHandler()
         }
     }
 }

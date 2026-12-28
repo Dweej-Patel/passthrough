@@ -5,6 +5,14 @@ reinstall. Each version is also a GitHub release with a Mac and a Windows
 download (docs/RELEASING.md); if you build from source, read the **Before you
 rebuild** notes first. The Mac and phone apps update together.
 
+## Unreleased
+
+### Fixed
+
+* **iPhone and iPad: tapping a notification opens its shell.** The app crashed
+  on every tap: it told iOS the tap was handled from a background thread, and
+  iOS requires the main one.
+
 ## 1.6.0
 
 ### Added
