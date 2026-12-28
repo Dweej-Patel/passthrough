@@ -64,6 +64,16 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         /// before its curtain comes down: put away or gone without a word, no one
         /// is watching, and the Mac shouldn't stay black for whoever is at it.
         var curtainSilence: TimeInterval = 20
+        /// How long the main display gets to come back after it went away before
+        /// whatever is the main one then is shown. A monitor that was off drops
+        /// its connection for 2 to 4 s as it wakes, and meanwhile a Mac with its
+        /// lid closed has only a stand-in, which goes again when the monitor is back.
+        var displayReturn: TimeInterval = 5
+        /// How often to look for it.
+        var displayPoll: TimeInterval = 0.25
+        /// How many times in `lossesWithin` the display may go away before the view ends.
+        var losses = 5
+        var lossesWithin: TimeInterval = 60
         /// H.264 even for a phone that decodes HEVC (tests of the H.264 path).
         var h264Only = false
     }
@@ -113,6 +123,13 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     /// The capture showing before, which ended by itself while a new one starts:
     /// kept, so the new one takes the curtain over from it, then it's stopped.
     private var retiring: FrameCapturing?
+    /// The main display went away and is waited for (`awaitDisplay`); bumped to end a wait.
+    private var awaitingDisplay = false
+    private var displayWait = 0
+    /// When it went away lately (system uptime).
+    private var lostAt: [TimeInterval] = []
+    /// A capture that ended by itself before it was up, and why.
+    private var endedEarly: (generation: Int, error: Error?)?
     private var fit = ScreenVideoWire.Fit.mac
     /// Where the captured display is, in global coordinates (points).
     private var displayRect: CGRect?
@@ -618,6 +635,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         applied = key
         appliedPick = wanted?.pick ?? 0
         starting = true
+        awaitingDisplay = false
+        displayWait += 1
         captureGeneration += 1
         let generation = captureGeneration
         // The capture showing goes on being encoded until the new one is up.
@@ -687,6 +706,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
 
     /// A capture ended by itself: the one showing, unless a newer one is about to take over.
     private func captureStopped(generation: Int, error: Error?) {
+        // It ended before `captureReady` heard it was up: dealt with there.
+        if !stopped, starting, generation == captureGeneration { endedEarly = (generation, error) }
         guard !stopped, generation == shownGeneration, capture != nil else { return }
         ptLog(.warning, "screen: capture stopped: \(error.map { String(describing: $0) } ?? "no reason")")
         // The display it showed went away for the one starting (the phone's made, or removed).
@@ -696,7 +717,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
             return
         }
         // A display the phone chose (not the main one) was unplugged, or turned off: the main one,
-        // as if it had asked. The main display's capture ending ends the view, as it always has.
+        // as if it had asked.
         if fit == .mac, shownChosen, wanted?.display == shownDisplay {
             ptLog(.info, "screen: the display a phone was viewing is gone; showing the main one")
             retiring = capture
@@ -705,7 +726,48 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
             applied = nil
             return applyWanted()
         }
+        // The main display went away: a monitor waking up does that and comes back. The view stays,
+        // on its last frame, rather than the phone having to connect again. Any other end (someone
+        // at the Mac stopped the sharing, say) ends the view.
+        if fit == .mac, ScreenCapturer.displayWentAway(error) { return displayLost() }
         finish()
+    }
+
+    /// The main display went away: shown again once it's back.
+    private func displayLost() {
+        let now = uptime
+        lostAt = lostAt.filter { now - $0 < limits.lossesWithin } + [now]
+        guard lostAt.count <= limits.losses else {
+            ptLog(.warning, "screen: the display keeps going away; ended")
+            return finish()
+        }
+        ptLog(.info, "screen: the display went away; waiting for it")
+        // Kept until the next capture is up: it holds the curtain, and the Mac awake.
+        retiring = capture
+        capture = nil
+        // The curtain may fall with the last display: asked for again on the next one.
+        if curtainUp, wantsCurtain == nil { wantsCurtain = true }
+        applied = nil
+        awaitingDisplay = true
+        displayWait += 1
+        awaitDisplay(shownDisplay, wait: displayWait, until: now + limits.displayReturn)
+    }
+
+    /// Starts the capture again once `id` is the main display again, or at `deadline` whatever is.
+    private func awaitDisplay(_ id: UInt32, wait: Int, until deadline: TimeInterval) {
+        guard let displays, id != 0 else { return applyWanted() }
+        DispatchQueue.main.async { [weak self] in
+            let back = MainActor.assumeIsolated { displays.list() }.contains { $0.id == id && $0.main }
+            self?.queue.async {
+                // Meanwhile the phone asked for something else, which started a capture itself.
+                guard let self, !self.stopped, self.awaitingDisplay, wait == self.displayWait else { return }
+                if back || self.uptime >= deadline { return self.applyWanted() }
+                self.queue.asyncAfter(deadline: .now() + self.limits.displayPoll) { [weak self] in
+                    guard let self, !self.stopped, self.awaitingDisplay, wait == self.displayWait else { return }
+                    self.awaitDisplay(id, wait: wait, until: deadline)
+                }
+            }
+        }
     }
 
     private func captureFailed(generation: Int, fit: ScreenVideoWire.Fit, chosen: Bool, error: Error) {
@@ -786,7 +848,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         listDisplays()
         // The curtain stays up across the change: this capture wants it before the old one leaves it.
         if let old {
-            if curtainUp {
+            if curtainUp, wantsCurtain != false {
                 new.setCurtain(true) { [weak self] nowHidden in
                     guard let self else { return old.stop() }
                     self.queue.async {
@@ -800,9 +862,9 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
             } else {
                 old.stop()
             }
-        } else if let hidden = wantsCurtain {
-            setCurtain(hidden)
         }
+        // Asked for while there was no capture to leave it out of.
+        if let hidden = wantsCurtain { setCurtain(hidden) }
         // Frames of the capture before may be another size: none of them is encoded from now.
         waiting = startingFrame
         last = nil
@@ -811,6 +873,10 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         pump()
         // The phone asked for something else meanwhile.
         if let target, let applied, target != applied { applyWanted() }
+        if let early = endedEarly {
+            endedEarly = nil
+            if early.generation == generation { captureStopped(generation: generation, error: early.error) }
+        }
     }
 
     /// On `queue` (capture delivers there).

@@ -5,6 +5,7 @@ import CoreVideo
 import Foundation
 import ImageIO
 import VideoToolbox
+import ScreenCaptureKit
 import XCTest
 import PassthroughCore
 import ScreenClient
@@ -876,8 +877,9 @@ final class ScreenVideoStreamerTests: XCTestCase {
         XCTAssertEqual(capture.sources.get().count, 2)
     }
 
-    /// The main display's capture ending ends the view, as it always has, even when the
-    /// phone asked for the main display by its number: only a chosen display's goes back to it.
+    /// The main display's capture ending for any reason but its display going away (someone at the
+    /// Mac stopped the sharing, say) ends the view, even when the phone asked for the main display
+    /// by its number: only a chosen display's goes back to it.
     func testTheMainDisplaysCaptureEndingEndsTheViewWhateverWasAsked() {
         let capture = FakeCapture(width: 640, height: 400)
         let displays = FakeDisplays()
@@ -893,9 +895,109 @@ final class ScreenVideoStreamerTests: XCTestCase {
         waitUntil("capturing") { !capture.sources.get().isEmpty }
         spin(0.2)
         XCTAssertEqual(capture.sources.get(), [.main(maxSide: 640, scale: 1)])
-        capture.die()
+        capture.die(SCStreamError(.userStopped))
         waitUntil("ended") { ended.get() }
         XCTAssertEqual(capture.sources.get().count, 1)
+    }
+
+    /// A monitor waking up drops its connection for a few seconds: the view waits for it, not
+    /// taking the stand-in display macOS has meanwhile, and goes on with the same connection.
+    func testTheViewWaitsForAMonitorThatDropsOutAsItWakes() {
+        let made = Locked<[FakeCapture]>([])
+        let displays = FakeDisplays()
+        let monitor = ScreenVideoWire.Display(id: 2, name: "Monitor", main: true)
+        displays.all.set([monitor])
+        let streamer = ScreenVideoStreamer(capture: {
+            let capture = FakeCapture(width: 640, height: 400)
+            made.set(made.get() + [capture])
+            return capture
+        }, input: { _ in RecordingInput() }, displays: displays)
+        let (mac, phone) = MemoryPipe.pair()
+        let ended = Locked(false)
+        streamer.start(stream: mac, initialBytes: Data()) { ended.set(true) }
+        addTeardownBlock { streamer.stop() }
+        let events = Locked<[ScreenVideoClient.Event]>([])
+        let client = ScreenVideoClient(stream: phone, layout: .init(width: 640, height: 640, fit: .mac),
+                                       queue: DispatchQueue(label: "test")) { event in events.set(events.get() + [event]) }
+        client.start()
+        func shows() -> Int { events.get().filter { if case .fitted = $0 { true } else { false } }.count }
+        func answers() -> [Bool] { events.get().compactMap { if case let .curtained(hidden) = $0 { hidden } else { nil } } }
+        waitUntil("listed") { events.get().contains { if case .displays = $0 { true } else { false } } }
+        client.curtain(true)
+        waitUntil("hidden") { answers().last == true }
+
+        displays.all.set([.init(id: 6, name: "Stand-in", main: true)])
+        made.get()[0].die(SCStreamError(.noCaptureSource))
+        spin(0.8)
+        XCTAssertEqual(made.get().count, 1, "the stand-in isn't captured")
+        XCTAssertFalse(ended.get())
+        XCTAssertFalse(made.get()[0].stopped.get(), "kept: it holds the curtain and the Mac awake")
+
+        displays.all.set([monitor])
+        waitUntil("shown again") { shows() == 2 }
+        waitUntil("the old one let go") { made.get()[0].stopped.get() }
+        XCTAssertEqual(made.get().count, 2)
+        waitUntil("still hidden") { made.get()[1].curtains.get().last == true && answers().last == true }
+        made.get()[1].push(shade: 90)
+        waitUntil("frames again") { !Self.frames(events.get()).isEmpty }
+        XCTAssertFalse(ended.get())
+    }
+
+    /// The monitor was unplugged for good: whatever is the main display then.
+    func testAMonitorThatStaysAwayGivesWayToTheNewMainDisplay() {
+        let capture = FakeCapture(width: 640, height: 400)
+        let displays = FakeDisplays()
+        displays.all.set([.init(id: 2, name: "Monitor", main: true)])
+        var limits = ScreenVideoStreamer.Limits()
+        limits.displayReturn = 0.4
+        limits.displayPoll = 0.05
+        limits.losses = 2
+        let streamer = ScreenVideoStreamer(capture: { capture }, input: { _ in RecordingInput() }, displays: displays, limits: limits)
+        let (mac, phone) = MemoryPipe.pair()
+        let ended = Locked(false)
+        streamer.start(stream: mac, initialBytes: Data()) { ended.set(true) }
+        addTeardownBlock { streamer.stop() }
+        let showing = Locked<UInt32>(0)
+        let client = ScreenVideoClient(stream: phone, layout: .init(width: 640, height: 640, fit: .mac),
+                                       queue: DispatchQueue(label: "test")) { event in
+            if case let .displays(_, id, _) = event { showing.set(id) }
+        }
+        client.start()
+        waitUntil("the monitor") { showing.get() == 2 }
+        displays.all.set([.init(id: 1, name: "Built-in Display", main: true)])
+        capture.die(SCStreamError(.noCaptureSource))
+        waitUntil("the built-in one") { showing.get() == 1 }
+        XCTAssertEqual(capture.sources.get().count, 2)
+
+        // One that keeps going away ends the view in the end, rather than starting over for ever.
+        capture.die(SCStreamError(.noCaptureSource))
+        waitUntil("shown once more") { capture.sources.get().count == 3 }
+        spin(0.2)
+        capture.die(SCStreamError(.noCaptureSource))
+        waitUntil("ended") { ended.get() }
+    }
+
+    /// The display goes away just as its capture starts: noticed, not left showing nothing.
+    func testADisplayThatGoesAsItsCaptureStartsIsWaitedForToo() {
+        let capture = FakeCapture(width: 640, height: 400)
+        capture.endsAtOnce.set(true)
+        let displays = FakeDisplays()
+        displays.all.set([.init(id: 2, name: "Monitor", main: true)])
+        let streamer = ScreenVideoStreamer(capture: { capture }, input: { _ in RecordingInput() }, displays: displays)
+        let (mac, _) = MemoryPipe.pair()
+        let ended = Locked(false)
+        streamer.start(stream: mac, initialBytes: ScreenVideoWire.encode(.hello(.init(width: 640, height: 640, fit: .mac, codecs: .h264)))) { ended.set(true) }
+        addTeardownBlock { streamer.stop() }
+        waitUntil("started again") { capture.sources.get().count == 2 }
+        XCTAssertFalse(ended.get())
+    }
+
+    /// Someone at the Mac stopping the sharing is never taken for a display going away.
+    func testOnlyAMissingDisplayIsWaitedFor() {
+        XCTAssertTrue(ScreenCapturer.displayWentAway(SCStreamError(.noCaptureSource)))
+        XCTAssertFalse(ScreenCapturer.displayWentAway(SCStreamError(.userStopped)))
+        XCTAssertFalse(ScreenCapturer.displayWentAway(CocoaError(.featureUnsupported)))
+        XCTAssertFalse(ScreenCapturer.displayWentAway(nil))
     }
 
     /// A capture of the main display that started before it was known (the phone's display
@@ -1625,6 +1727,8 @@ private final class FakeCapture: FrameCapturing, @unchecked Sendable {
     /// Each start takes this long (seconds); a start of one of the Mac's displays here fails, once.
     let startDelay = Locked(0.0)
     let failOnce = Locked<Set<CGDirectDisplayID>>([])
+    /// The next start's display goes away before the start is over, once.
+    let endsAtOnce = Locked(false)
 
     func start(_ source: CaptureSource, fps: Int, queue: DispatchQueue, frame: @escaping (CVPixelBuffer, Double) -> Void,
                stopped: @escaping (Error?) -> Void) async throws -> (width: Int, height: Int, display: CGRect) {
@@ -1639,6 +1743,10 @@ private final class FakeCapture: FrameCapturing, @unchecked Sendable {
         ended.set(stopped)
         deliver.set(frame)
         sources.set(sources.get() + [source])
+        if endsAtOnce.get() {
+            endsAtOnce.set(false)
+            stopped(SCStreamError(.noCaptureSource))
+        }
         switch source {
         case let .main(maxSide, _):
             self.maxSide.set(maxSide)
@@ -1655,7 +1763,7 @@ private final class FakeCapture: FrameCapturing, @unchecked Sendable {
 
     /// Capture ends by itself, as ScreenCaptureKit's does when its display goes away.
     private let ended = Locked<((Error?) -> Void)?>(nil)
-    func die() { deliver.set(nil); ended.get()?(CocoaError(.featureUnsupported)) }
+    func die(_ error: Error = CocoaError(.featureUnsupported)) { deliver.set(nil); ended.get()?(error) }
 
     /// What the phone asked of the curtain, and whether this capture can do it.
     let curtains = Locked<[Bool]>([])
