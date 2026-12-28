@@ -253,6 +253,11 @@ final class LocalTerminalConnection: ShellAttachment, @unchecked Sendable {
         case .resize:
             guard let session, let size = LocalTerminalWire.decodeResize(frame.payload) else { return }
             manager.resize(session, cols: size.cols, rows: size.rows, from: self)
+        case .close:
+            // The window showing it was closed: the session ends, as one the window started does.
+            // (It could type `exit` into it anyway.) Leaving with ctrl-\ twice sends nothing.
+            guard let session else { return }
+            manager.close(session)
         default:
             break   // the app's own kinds: nothing a terminal sends
         }
@@ -380,7 +385,8 @@ final class LocalTerminalConnection: ShellAttachment, @unchecked Sendable {
             guard session == self.session else { return }
             self.session = nil
             owner = false
-            send(LocalTerminalWire.encode(.ended, json: LocalTerminalWire.Ended(exitStatus: exitStatus)))
+            let asked = manager.wasAskedToEnd(session)
+            send(LocalTerminalWire.encode(.ended, json: LocalTerminalWire.Ended(exitStatus: exitStatus, asked: asked ? true : nil)))
             finish()
         }
     }

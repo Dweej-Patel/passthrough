@@ -56,9 +56,10 @@ enum EndShellsAlert {
                 let step = event.modifierFlags.contains(.shift) ? buttons.count - 1 : 1
                 alert.window.makeFirstResponder(buttons[((focused ?? buttons.count - 1) + step) % buttons.count])
                 return nil
-            case 36, 76:   // Return, Enter: the button Tab moved to, else the default
-                guard let focused else { return event }
-                buttons[focused].performClick(nil)
+            case 36, 76:   // Return, Enter: the button Tab moved to, else the one that ends them.
+                           // Not left to its key equivalent: macOS takes that away from a destructive button.
+                guard !event.isARepeat else { return nil }
+                buttons[focused ?? 0].performClick(nil)
                 return nil
             default:
                 return event

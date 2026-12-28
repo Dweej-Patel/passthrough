@@ -37,7 +37,7 @@ final class ScreenCanvasView: UIView, UIScrollViewDelegate, UITextInput, UIGestu
     var onText: ((String, [UInt32]) -> Void)?
     /// The key row's fn key went down, or came up.
     var onFunction: ((Bool) -> Void)?
-    var onPaste: (() -> Void)?
+    var onPaste: ((String) -> Void)?
     var onCopy: (() -> Void)?
     var onSpace: ((ScreenModel.SpaceAction) -> Void)?
     /// A pinch or rotation for the Mac (`pinchToMac`): magnification or degrees counterclockwise since the last.
@@ -1206,6 +1206,16 @@ final class ScreenKeyRow: UIInputView {
     private func build(_ keys: [Key], windows: Bool) {
         let host = windows ? "the PC" : "the Mac"
         for key in keys {
+            if case .paste = key {
+                PasteKey(background: PasteKey.keyColor, label: "Paste on \(host)") { [weak self] providers in
+                    Task { @MainActor in
+                        guard let text = await PasteKey.text(from: providers) else { return }
+                        self?.canvas?.forgetTyped()
+                        self?.canvas?.onPaste?(text)
+                    }
+                }.add(to: stack)
+                continue
+            }
             let button = UIButton(configuration: Self.configuration(key, selected: false))
             switch key {
             case let .keysym(_, keysym, accessibility), let .symbol(_, keysym, accessibility):
@@ -1261,12 +1271,7 @@ final class ScreenKeyRow: UIInputView {
             case .copy:
                 button.accessibilityLabel = "Copy from \(host) to this \(ThisDevice.name)"
                 button.addAction(UIAction { [weak self] _ in self?.canvas?.onCopy?() }, for: .touchUpInside)
-            case .paste:
-                button.accessibilityLabel = "Paste on \(host)"
-                button.addAction(UIAction { [weak self] _ in
-                    self?.canvas?.forgetTyped()
-                    self?.canvas?.onPaste?()
-                }, for: .touchUpInside)
+            case .paste: break   // `PasteKey`, above
             }
             stack.addArrangedSubview(button)
         }
@@ -1358,7 +1363,7 @@ struct ScreenCanvas: UIViewRepresentable {
         view.onFunction = { [weak model] down in model?.function(down) }
         // The menus' paste and desktop moves go by the model, not this view.
         model.onCaretMayMove = { [weak view] in view?.forgetTyped() }
-        view.onPaste = { [weak model] in model?.pastePhoneClipboard() }
+        view.onPaste = { [weak model] text in model?.paste(text) }
         view.onCopy = { [weak model] in model?.copyFromMac() }
         view.onSpace = { [weak model] action in model?.perform(action) }
         view.onViewPixels = { [weak model] size in model?.viewPixelsChanged(size) }

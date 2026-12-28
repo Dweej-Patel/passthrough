@@ -125,21 +125,27 @@ final class ShellTerminalController: ObservableObject {
         driver.onConfirmPaste = { [weak self] lineBreaks, paste in
             self?.pendingPaste = PendingPaste(lineBreaks: lineBreaks, paste: paste)
         }
-        driver.onPasteImage = { [weak self] in self?.pasteImage() }
+        driver.onPasteImage = { [weak self] in self?.pasteImage($0) }
+        driver.view.pasteTarget = { [weak self] in self?.shown }
+        driver.view.onPasteMissed = { [weak self] in self?.showImageProblem(.switched) }
     }
 
     /// Sends the clipboard's image to the computer, then pastes the path it
     /// was saved at, as dropping the file on a terminal there would: Claude
     /// Code attaches it, a shell gets its path.
-    private func pasteImage() {
+    private func pasteImage(_ pasted: ClipboardImage.Pasted) {
         guard !sendingImage, let target = shown, shell.activeSession == target else { return }
-        // An image `read` couldn't use is one too large even made smaller, or one it can't read at all.
-        guard let image = ClipboardImage.read() else { return showImageProblem(UIPasteboard.general.image != nil ? .tooLarge : .failed) }
+        let data: Data, name: String
+        switch pasted {
+        case let .image(image, imageName): (data, name) = (image, imageName)
+        case .tooLarge: return showImageProblem(.tooLarge)
+        case .unreadable: return showImageProblem(.failed)
+        }
         sendingImage = true
         imageProblem = nil
         Task { [weak self] in
             guard let self else { return }
-            let result = await self.shell.upload(image.data, name: image.name)
+            let result = await self.shell.upload(data, name: name)
             self.sendingImage = false
             switch result {
             case let .success(path):
@@ -483,7 +489,7 @@ struct TerminalScreen: View {
         switch problem {
         case .notConnected: "Connect to \(macName) to paste an image."
         case .unsupported: "\(macName) can't take pasted images yet."
-        case .switched: "The image arrived after you switched shells, so it wasn't pasted."
+        case .switched: "That arrived after you switched shells, so it wasn't pasted."
         case .tooLarge: "That image is too large to paste (32 MB at most)."
         case .failed: "Couldn't paste the image. Try again."
         }

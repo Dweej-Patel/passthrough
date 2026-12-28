@@ -34,6 +34,11 @@ struct ScreenView: View, Equatable {
     @State private var barAside = UserDefaults.standard.bool(forKey: "screenBarAside")
     /// The bar's own width, for how far it slides.
     @State private var barWidth: CGFloat = 0
+    /// The panel with everything the bar has no room for (`ScreenControls`).
+    @State private var controls = false
+    /// The on-screen keyboard made way for it, and comes back after.
+    @State private var keyboardAfter = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mode: ScreenTouchMode { ScreenTouchMode(rawValue: modeSetting) ?? .trackpad }
     private var landscape: Bool { verticalSize == .compact }
@@ -51,13 +56,18 @@ struct ScreenView: View, Equatable {
             } else {
                 phoneLayout
             }
+            if controls, model.phase == .live { controlsPanel }
         }
         // Safe here because the view has its own controller (`ScreenCoverPresenter`): under
         // SwiftUI's cover this preference and the app root's took turns several times a second.
         .preferredColorScheme(.dark)
+        // Said to the views too: that preference doesn't reach them in this controller, and on a phone in light
+        // mode the Mac's name was black on black.
+        .environment(\.colorScheme, .dark)
         .hiddenWhileCaptured { covered in
-            if covered { keyboard = false }
+            if covered { keyboard = false; controls = false; keyboardAfter = false }
         }
+        .onChange(of: model.phase == .live) { _, live in if !live { controls = false; keyboardAfter = false } }
         .persistentSystemOverlays(landscape || pad ? .hidden : .automatic)
         // iPad: the Mac's screen fills the display, its menu bar where the iPad's status bar
         // is, which iPadOS draws over it on a blur. The Mac's own clock and battery are there.
@@ -78,6 +88,11 @@ struct ScreenView: View, Equatable {
         #if DEBUG
         .task {
             // `-PTDemoLandscape 1`: turn the demo screen on its side (for screenshots).
+            // `-PTDemoControls 1`: with the controls open.
+            if ScreenModel.demoState != nil, UserDefaults.standard.bool(forKey: "PTDemoControls") {
+                try? await Task.sleep(for: .seconds(1))
+                showControls(true)
+            }
             guard ScreenModel.demoState != nil, UserDefaults.standard.bool(forKey: "PTDemoLandscape") else { return }
             try? await Task.sleep(for: .seconds(1))
             for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
@@ -172,11 +187,14 @@ struct ScreenView: View, Equatable {
                     .pickerStyle(.segmented)
                     .fixedSize()
                     Divider().frame(height: 24)
-                    keyboardButton.frame(width: 44, height: 44)
+                    copyButton.frame(width: 44, height: 44)
+                    pasteButton.frame(width: 44, height: 44)
                     if model.canUseMicrophone { microphoneButton.frame(width: 44, height: 44) }
-                    clipboardMenu.frame(width: 44, height: 44)
-                    desktopsMenu.frame(height: 44)
-                    displayMenu.frame(height: 44)
+                    keyboardButton.frame(width: 44, height: 44)
+                    Button { showControls(!controls) } label: {
+                        Label("Controls", systemImage: "slider.horizontal.3").font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 10).frame(height: 44).contentShape(Rectangle())
+                    }
                     Divider().frame(height: 24)
                     Button { setAside(true) } label: {
                         Image(systemName: "chevron.right").font(.body.weight(.bold)).frame(width: 44, height: 44).contentShape(Circle())
@@ -192,8 +210,8 @@ struct ScreenView: View, Equatable {
             .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
             .background(GeometryReader { bar in Color.clear.preference(key: BarWidthKey.self, value: bar.size.width) })
             .onPreferenceChange(BarWidthKey.self) { barWidth = $0 }
-            if model.phase == .live {
-                Text(model.slowReason ?? (model.macHidden ? "Hidden on \(model.macName)'s own display" : padHint))
+            if model.phase == .live, !controls, let status = model.slowReason ?? hiddenNote {
+                Text(status)
                     .font(.caption)
                     .foregroundStyle(model.slowReason == nil ? Color.secondary : PTTheme.warning)
                     .padding(.horizontal, 12).padding(.vertical, 5)
@@ -205,65 +223,99 @@ struct ScreenView: View, Equatable {
         .tint(PTTheme.accentEnd)
     }
 
-    private var padHint: String {
-        mode == .trackpad
-            ? "Drag to move · tap to click · tap, then drag to drag · three fingers switch desktops · or use a trackpad"
-            : model.pinchesMac ? "Tap to click · hold to drag · three-finger double-tap to zoom · or use a trackpad"
-            : "Tap to click · hold to drag · pinch to zoom · or use a trackpad"
+    private var hiddenNote: String? { model.macHidden ? "Hidden on \(model.macName)'s own display" : nil }
+
+    /// Under the Mac's name: what is wrong, or else what is true now (which display, of several).
+    private var status: String? {
+        if let note = hiddenNote { return note }
+        guard model.macDisplays.count > 1, !model.fitsDevice else { return nil }
+        return model.macDisplays.first { $0.id == model.shownDisplay }?.name
+    }
+
+    private func showControls(_ on: Bool) {
+        // The keyboard, or its key row, leaves the panel too little room.
+        if on, !controls { keyboardAfter = keyboard }
+        if on, keyboardAfter { keyboard = false }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.2)) { controls = on }
+        if !on, keyboardAfter { keyboardAfter = false; keyboard = true }
+    }
+
+    /// The panel by the button it came from; a tap beside it closes it (and isn't a click on the Mac).
+    private var controlsPanel: some View {
+        ZStack(alignment: pad ? .top : .topTrailing) {
+            Color.black.opacity(0.25).ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { showControls(false) }
+                .accessibilityHidden(true)
+            ScreenControls(model: model, shell: shell, canLock: canLock, hardwareKeyboard: hardwareKeyboard, wide: landscape,
+                           mode: mode, onClose: { showControls(false) })
+                .frame(maxWidth: landscape ? 680 : pad ? 420 : .infinity)
+                .padding(.top, landscape ? 10 : pad ? 64 : 58)
+                .padding(.trailing, landscape ? 62 : pad ? 0 : 10)
+                .padding(.leading, pad ? 0 : 10)
+                .padding(.bottom, 10)
+        }
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: pad ? .top : .topTrailing)))
     }
 
     private var topBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Button("Done") { model.stop(); close() }
                 .font(.body.weight(.semibold))
             Spacer(minLength: 0)
             VStack(spacing: 1) {
-                Text(model.macName).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(model.macName).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
                 if model.phase == .live {
                     if let slow = model.slowReason {
                         Text(slow).font(.caption2).foregroundStyle(PTTheme.warning).lineLimit(2).multilineTextAlignment(.center)
-                    } else {
-                        Text(model.macHidden ? "Hidden on \(model.macName)'s own display"
-                             : mode == .trackpad ? "Drag to move · tap to click · tap, then drag to drag" : "Tap to click · hold to drag")
-                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    } else if let status {
+                        Text(status).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
             Spacer(minLength: 0)
             if model.phase == .live {
-                clipboardMenu
-                desktopsMenu
-                displayMenu
-                modeButton
-                if model.canUseMicrophone { microphoneButton }
-                keyboardButton
+                // Six share the bar with the Mac's name: a little narrower than tall.
+                HStack(spacing: 0) {
+                    Group {
+                        copyButton
+                        pasteButton
+                        modeButton
+                        if model.canUseMicrophone { microphoneButton }
+                        keyboardButton
+                        controlsButton
+                    }
+                    .frame(width: 38, height: 44)
+                    .contentShape(Rectangle())
+                }
             }
         }
         .tint(PTTheme.accentEnd)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4)
     }
 
-    /// Landscape: the same controls in a column beside the screen. With the keyboard up
-    /// there's only room for about three of them, so they pair up in two columns (the
-    /// screen is letterboxed then, so the width is free). The shape follows `keyboard`,
-    /// never a measurement: one that depends on the space the keyboard leaves (as
-    /// ViewThatFits did) can flip back and forth as the keyboard comes up, and hung the app.
+    /// Landscape: the same controls in a column beside the screen. With the keyboard up there's
+    /// room for about three, so they pair up (the screen is letterboxed then, so the width is
+    /// free). The shape follows `keyboard`, never a measurement: one that depends on the space the
+    /// keyboard leaves can flip back and forth as it comes up.
     private var sideBar: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: keyboard ? 6 : 2) {
             doneButton
             Spacer(minLength: 0)
             if model.phase == .live {
                 if keyboard {
-                    HStack(spacing: 4) { clipboardMenu; desktopsMenu; displayMenu }
-                    HStack(spacing: 4) { modeButton; if model.canUseMicrophone { microphoneButton }; keyboardButton }
+                    HStack(spacing: 4) { copyButton; pasteButton.sideTarget(true) }
+                    HStack(spacing: 4) { modeButton; if model.canUseMicrophone { microphoneButton } }
+                    HStack(spacing: 4) { keyboardButton; controlsButton }
                 } else {
-                    clipboardMenu
-                    desktopsMenu
-                    displayMenu
+                    copyButton
+                    pasteButton.sideTarget(true)
                     modeButton
                     if model.canUseMicrophone { microphoneButton }
                     keyboardButton
+                    controlsButton
                 }
             }
         }
@@ -283,6 +335,25 @@ struct ScreenView: View, Equatable {
             .accessibilityLabel("Done")
     }
 
+    private var controlsButton: some View {
+        Button { showControls(!controls) } label: {
+            Image(systemName: "slider.horizontal.3").sideTarget(landscape)
+        }
+        .accessibilityLabel(controls ? "Close controls" : "Controls")
+        .accessibilityHint("Displays, desktops, touch, picture and sound")
+    }
+
+    private var copyButton: some View {
+        Button { model.copyFromMac() } label: { Image(systemName: "doc.on.doc").sideTarget(landscape) }
+            .disabled(model.copying)
+            .accessibilityLabel("Copy from \(model.macName)")
+    }
+
+    private var pasteButton: some View {
+        PasteTextButton(label: "Paste on \(model.macName)", background: pad ? UIColor(white: 0.12, alpha: 1) : .black) { model.paste($0) }
+    }
+
+    /// Swaps Trackpad and Direct; the picture is the one in use.
     private var modeButton: some View {
         Button {
             modeSetting = (mode == .trackpad ? ScreenTouchMode.direct : .trackpad).rawValue
@@ -310,35 +381,6 @@ struct ScreenView: View, Equatable {
                 .sideTarget(landscape)
         }
         .accessibilityLabel(keyboard ? "Hide keyboard" : "Show keyboard")
-    }
-
-    /// Copy and paste between the Mac and this iPhone, also on the keyboard's key row.
-    private var clipboardMenu: some View {
-        ScreenClipboardMenu(model: model, macName: model.macName, copying: model.copying, landscape: landscape).equatable()
-    }
-
-    /// Mission Control: the same as the canvas's three-finger swipes. For a PC, the Windows menu in its place.
-    @ViewBuilder private var desktopsMenu: some View {
-        if model.windowsView {
-            ScreenWindowsMenu(model: model, shell: shell, macName: model.macName, canLock: canLock, hardwareKeyboard: hardwareKeyboard,
-                              commandIsWindows: model.commandIsWindows, pad: pad, landscape: landscape).equatable()
-        } else {
-            ScreenDesktopsMenu(model: model, shell: shell, macName: model.macName, canLock: canLock,
-                               displays: model.macDisplays, shownDisplay: model.fitted == .mac ? model.shownDisplay : 0,
-                               pad: pad, landscape: landscape).equatable()
-        }
-    }
-
-    /// How the Mac's screen is shown here: its shape, text size, picture and gestures, and
-    /// how the view reaches the Mac. Each choice is one row opening its options, so the
-    /// menu fits a phone held sideways (a menu taller than the screen doesn't scroll).
-    private var displayMenu: some View {
-        ScreenDisplayMenu(model: model, macName: model.macName, canHideMac: model.canHideMac, path: model.connectionPath,
-                          fitsDevice: model.fitsDevice, space: model.space, quality: model.quality,
-                          pinchesMac: model.pinchesMacOnItsDisplay, playsSound: model.playsSound, macHidden: model.macHidden,
-                          windows: model.windowsView, windowsShape: model.windowsShapeChoice, windowsSpace: model.windowsSpace,
-                          windowsHasDisplay: model.windowsHostDisplay != nil,
-                          pad: pad, landscape: landscape).equatable()
     }
 
     static func describe(_ path: ShellPath) -> (text: String, symbol: String)? {
@@ -449,266 +491,6 @@ private extension View {
 private struct BarWidthKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
-// MARK: - Menus
-//
-// Each menu is its own view, equal while what it shows is equal: SwiftUI rebuilds an
-// open menu whenever the view holding it is evaluated again, which showed as the menu
-// flickering under the finger. The models are held only to act on, not observed.
-
-struct ScreenClipboardMenu: View, Equatable {
-    let model: ScreenModel
-    let macName: String
-    let copying: Bool
-    let landscape: Bool
-    nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.macName == b.macName && a.copying == b.copying && a.landscape == b.landscape
-    }
-
-    @ViewBuilder var body: some View {
-        Menu {
-            Button { model.copyFromMac() } label: { Label("Copy from \(macName)", systemImage: "doc.on.doc") }
-                .disabled(copying)
-            Button { model.pastePhoneClipboard() } label: { Label("Paste on \(macName)", systemImage: "doc.on.clipboard") }
-        } label: {
-            Image(systemName: "doc.on.clipboard").sideTarget(landscape)
-        }
-        .accessibilityLabel("Copy and paste")
-    }
-}
-
-struct ScreenDesktopsMenu: View, Equatable {
-    let model: ScreenModel
-    let shell: ShellModel
-    let macName: String
-    let canLock: Bool
-    /// The Mac's own displays, and the one showing (0 on a display made for this device): with more than one, each can be chosen here.
-    var displays: [ScreenVideoWire.Display] = []
-    var shownDisplay: UInt32 = 0
-    let pad: Bool
-    let landscape: Bool
-    nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.macName == b.macName && a.canLock == b.canLock && a.pad == b.pad && a.landscape == b.landscape
-            && a.displays == b.displays && a.shownDisplay == b.shownDisplay
-    }
-
-    /// One row for each of the Mac's displays, the one showing ticked.
-    private var displayPicker: some View {
-        Picker("Display", selection: Binding(get: { shownDisplay }, set: { model.showDisplay($0) })) {
-            ForEach(displays, id: \.id) { display in
-                Label(display.name, systemImage: "display").tag(display.id)
-            }
-        }
-    }
-
-    @ViewBuilder var body: some View {
-        Menu {
-            // A Mac with several displays: which one to see. One row on a phone held sideways, where the menu has little height.
-            if displays.count > 1 {
-                if landscape && !pad {
-                    displayPicker.pickerStyle(.menu)
-                } else {
-                    Section("Display") { displayPicker.pickerStyle(.inline).labelsHidden() }
-                }
-            }
-            Section("Or swipe with three fingers") {
-                Button { model.perform(.previousDesktop) } label: { Label("Previous desktop", systemImage: "arrow.left.square") }
-                Button { model.perform(.nextDesktop) } label: { Label("Next desktop", systemImage: "arrow.right.square") }
-                Button { model.perform(.missionControl) } label: { Label("Mission Control", systemImage: "rectangle.3.group") }
-                Button { model.perform(.appWindows) } label: { Label("App windows", systemImage: "macwindow.on.rectangle") }
-            }
-            Button { model.perform(.showDesktop) } label: { Label("Show desktop", systemImage: "menubar.dock.rectangle") }
-            // Only the lock: the Mac stays awake, and this view stays open on its lock screen.
-            if canLock {
-                Button { shell.control(.lock) } label: { Label("Lock \(macName)", systemImage: "lock") }
-            }
-        } label: {
-            if pad {
-                Label("Desktops", systemImage: "square.stack.3d.up").font(.subheadline.weight(.semibold)).padding(.horizontal, 10)
-            } else {
-                Image(systemName: "square.stack.3d.up").sideTarget(landscape)
-            }
-        }
-        .accessibilityLabel("Desktops and Mission Control")
-    }
-}
-
-/// A PC's keys that a touch screen has no way to press, in place of the Mac's Desktops.
-struct ScreenWindowsMenu: View, Equatable {
-    let model: ScreenModel
-    let shell: ShellModel
-    let macName: String
-    let canLock: Bool
-    let hardwareKeyboard: Bool
-    let commandIsWindows: Bool
-    let pad: Bool
-    let landscape: Bool
-    nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.macName == b.macName && a.canLock == b.canLock && a.hardwareKeyboard == b.hardwareKeyboard
-            && a.commandIsWindows == b.commandIsWindows && a.pad == b.pad && a.landscape == b.landscape
-    }
-
-    @ViewBuilder var body: some View {
-        Menu {
-            Button { model.windows(.ctrlAltDel) } label: { Label("Ctrl+Alt+Del", systemImage: "keyboard") }
-            Button { model.windows(.start) } label: { Label("Start", systemImage: "square.grid.2x2") }
-            Section("Or swipe with three fingers") {
-                Button { model.windows(.previousDesktop) } label: { Label("Previous desktop", systemImage: "arrow.left.square") }
-                Button { model.windows(.nextDesktop) } label: { Label("Next desktop", systemImage: "arrow.right.square") }
-                Button { model.windows(.taskView) } label: { Label("Task View", systemImage: "rectangle.3.group") }
-                Button { model.windows(.showDesktop) } label: { Label("Show desktop", systemImage: "menubar.dock.rectangle") }
-            }
-            Button { model.windows(.altTab) } label: { Label("Alt+Tab", systemImage: "rectangle.on.rectangle") }
-            Button { model.windows(.closeWindow) } label: { Label("Close window", systemImage: "xmark.rectangle") }
-            Button { model.windows(.delete) } label: { Label("Delete", systemImage: "delete.forward") }
-            Menu {
-                ForEach(1...12, id: \.self) { number in
-                    Button("F\(number)") { model.windows(.function(number)) }
-                }
-            } label: {
-                Label("F1–F12", systemImage: "fn")
-            }
-            // Only the lock: the PC stays on, and this view stays open on its lock screen.
-            if canLock {
-                Button { shell.control(.lock) } label: { Label("Lock \(macName)", systemImage: "lock") }
-            }
-            // A hardware keyboard's ⌘: Control, so the shortcuts in the fingers work, or the Windows key.
-            if hardwareKeyboard {
-                Picker(selection: Binding(get: { commandIsWindows }, set: { model.setCommandIsWindows($0) })) {
-                    Text("Ctrl").tag(false)
-                    Text("Windows key").tag(true)
-                } label: {
-                    Label("⌘ acts as", systemImage: "command")
-                }
-                .pickerStyle(.menu)
-            }
-        } label: {
-            if pad {
-                Label("Windows", systemImage: "square.grid.2x2").font(.subheadline.weight(.semibold)).padding(.horizontal, 10)
-            } else {
-                Image(systemName: "square.grid.2x2").sideTarget(landscape)
-            }
-        }
-        .accessibilityLabel("Windows keys and desktops")
-    }
-}
-
-struct ScreenDisplayMenu: View, Equatable {
-    let model: ScreenModel
-    let macName: String
-    let canHideMac: Bool
-    let path: ShellPath?
-    let fitsDevice: Bool
-    let space: Int
-    let quality: ScreenVideoWire.Quality
-    let pinchesMac: Bool
-    let playsSound: Bool
-    let macHidden: Bool
-    /// A PC: its desktop's shape and Windows' text size, in place of the Mac's rows.
-    var windows = false
-    var windowsShape = WindowsDisplay.Shape.fit
-    var windowsSpace = 100
-    /// The PC said what its own monitor is: its own size can be kept.
-    var windowsHasDisplay = false
-    let pad: Bool
-    let landscape: Bool
-    nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.macName == b.macName && a.canHideMac == b.canHideMac && a.path == b.path && a.fitsDevice == b.fitsDevice && a.space == b.space
-            && a.quality == b.quality && a.pinchesMac == b.pinchesMac && a.playsSound == b.playsSound && a.macHidden == b.macHidden && a.pad == b.pad
-            && a.landscape == b.landscape && a.windows == b.windows && a.windowsShape == b.windowsShape && a.windowsSpace == b.windowsSpace
-            && a.windowsHasDisplay == b.windowsHasDisplay
-    }
-
-    @ViewBuilder var body: some View {
-        if canHideMac || windows || path.flatMap(ScreenView.describe) != nil {
-            Menu {
-                // How far the picture travels: a relay is the likeliest reason it lags.
-                if let path = path, let reach = ScreenView.describe(path) {
-                    Section { Label(reach.text, systemImage: reach.symbol) }
-                }
-                // A PC makes its desktop the shape it is asked for: this device's, or a standard one to pan and zoom.
-                if windows {
-                    Picker(selection: Binding(get: { windowsShape }, set: { model.setWindowsShape($0) })) {
-                        Label("Fit to this \(ThisDevice.name)", systemImage: pad ? "ipad" : "iphone").tag(WindowsDisplay.Shape.fit)
-                        Label("Standard (16:10)", systemImage: "display").tag(WindowsDisplay.Shape.standard)
-                        // Nothing on the PC's desktop moves, here or back at the PC; pan and pinch to zoom.
-                        if windowsHasDisplay {
-                            Label("\(macName)'s own size", systemImage: "pc").tag(WindowsDisplay.Shape.own)
-                        }
-                    } label: {
-                        Label("Screen shape", systemImage: "rectangle.portrait.on.rectangle.portrait")
-                    }
-                    .pickerStyle(.menu)
-                    // The PC's own size is what it is: pinch to zoom instead.
-                    if windowsShape != .own || !windowsHasDisplay {
-                        Picker(selection: Binding(get: { windowsSpace }, set: { model.setWindowsSpace($0) })) {
-                            Label("Larger text", systemImage: "textformat.size.larger").tag(80)
-                            Label("Default", systemImage: "textformat.size").tag(100)
-                            Label("More space", systemImage: "textformat.size.smaller").tag(125)
-                        } label: {
-                            Label("Text size", systemImage: "textformat.size")
-                        }
-                        .pickerStyle(.menu)
-                    }
-                }
-                // Only the Mac's own stream has these; Screen Sharing shows the screen as it is.
-                if canHideMac {
-                    // The Mac's own display as it is, or one it makes in this device's shape (which its own mirror meanwhile).
-                    Picker(selection: Binding(get: { fitsDevice }, set: { model.setFitsDevice($0) })) {
-                        Label("\(macName)'s display", systemImage: "laptopcomputer").tag(false)
-                        Label("Fit to this \(ThisDevice.name)", systemImage: pad ? "ipad" : "iphone").tag(true)
-                    } label: {
-                        Label("Screen shape", systemImage: "rectangle.portrait.on.rectangle.portrait")
-                    }
-                    .pickerStyle(.menu)
-                    // Only for a display made for this device: how big the Mac draws things on it.
-                    if fitsDevice {
-                        Picker(selection: Binding(get: { space }, set: { model.setSpace($0) })) {
-                            Label("Larger text", systemImage: "textformat.size.larger").tag(80)
-                            Label("Default", systemImage: "textformat.size").tag(100)
-                            Label("More space", systemImage: "textformat.size.smaller").tag(125)
-                        } label: {
-                            Label("Text size", systemImage: "textformat.size")
-                        }
-                        .pickerStyle(.menu)
-                    }
-                    Picker(selection: Binding(get: { quality }, set: { model.setQuality($0) })) {
-                        Text("Sharp: crisp text, 60 fps").tag(ScreenVideoWire.Quality.sharp)
-                        Text("Smooth: crisp text, \(ScreenModel.topFPS) fps").tag(ScreenVideoWire.Quality.smooth)
-                        Text("Fast: softer text, \(ScreenModel.topFPS) fps").tag(ScreenVideoWire.Quality.fast)
-                    } label: {
-                        Label("Picture", systemImage: "sparkles.tv")
-                    }
-                    .pickerStyle(.menu)
-                    // Black on the Mac's own displays while this view goes on showing the screen.
-                    Toggle(isOn: Binding(get: { macHidden }, set: { model.setMacHidden($0) })) {
-                        Label("Hide \(macName)'s display", systemImage: "eye.slash")
-                    }
-                    Toggle(isOn: Binding(get: { playsSound }, set: { model.setPlaysSound($0) })) {
-                        Label("Play \(macName)'s sound here", systemImage: "speaker.wave.2")
-                    }
-                    // Pinch and rotate: the Mac's on a display made for this device; a choice on its own display.
-                    if fitsDevice {
-                        Section {
-                            Label("Pinch and rotate go to \(macName). Three-finger double-tap zooms here.", systemImage: "hand.pinch")
-                        }
-                    } else {
-                        Toggle(isOn: Binding(get: { pinchesMac }, set: { model.setPinchesMacOnItsDisplay($0) })) {
-                            Label("Pinch and rotate go to \(macName)", systemImage: "hand.pinch")
-                        }
-                    }
-                }
-            } label: {
-                if pad {
-                    Label("Display", systemImage: "display").font(.subheadline.weight(.semibold)).padding(.horizontal, 10)
-                } else {
-                    Image(systemName: "display").sideTarget(landscape)
-                }
-            }
-            .accessibilityLabel("Display settings")
-        }
-    }
 }
 
 /// "Also open on iPad · Use Here": the Mac's screen is being viewed on another

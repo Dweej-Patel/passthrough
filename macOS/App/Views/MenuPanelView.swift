@@ -711,7 +711,38 @@ struct ThisMacTab: View {
             UnpairedIPadRow()
         }
         Switches()
+        ViewAllShellsRow()
         Details()
+    }
+}
+
+/// The way to the Shells window from the tab the panel opens on: every shell
+/// on this Mac in one window, whoever opened it.
+private struct ViewAllShellsRow: View {
+    @EnvironmentObject private var shell: RemoteShellController
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let open = shell.sessions.filter(\.running).count
+        Button {
+            openWindow(id: ShellsWindow.id)
+            NSApp.activate()
+        } label: {
+            PanelRow(symbol: "apple.terminal", symbolColor: PTColor.tintText) {
+                Text("View All Shells").font(.system(size: 12.5, weight: .medium))
+            } trailing: {
+                if open > 0 {
+                    Text(open == 1 ? "1 running" : "\(open) running")
+                        .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PanelRowButtonStyle(attention: false))
+        .help("Every shell on this Mac in one window, with Clean Up for ones nobody has touched")
+        .accessibilityHint("Opens the Shells window")
     }
 }
 

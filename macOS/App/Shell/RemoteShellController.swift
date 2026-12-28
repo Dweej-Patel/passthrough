@@ -242,6 +242,8 @@ final class RemoteShellController: ObservableObject {
     var port: UInt16? { listener?.port }
 
     init() {
+        // A quit while a phone was this Mac's microphone left the Mac on that input: its own comes back.
+        MacInput.recover()
         do {
             let transcripts = try TranscriptStore(directory: TranscriptStore.defaultDirectory())
             let manager = ShellSessionManager(transcripts: transcripts)
@@ -402,7 +404,13 @@ final class RemoteShellController: ObservableObject {
             ptLog(.info, "shell: listener stopped")
         }
         lifecycle.async(execute: work)
-        if wait { manager?.closeAll() }
+        if wait {
+            // Ahead of `work`, which may wait behind an iroh bind: each window hears that Passthrough
+            // stopped, and the Mac has its own microphone back before the app is gone.
+            terminals?.stop()
+            MacInput.restoreForQuit()
+            manager?.closeAll()
+        }
         screenViewers = []
         clipSync.endAll()
     }

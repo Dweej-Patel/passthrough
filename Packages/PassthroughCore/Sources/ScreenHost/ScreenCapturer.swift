@@ -228,13 +228,20 @@ final class ScreenCapturer: NSObject, FrameCapturing, SCStreamOutput, SCStreamDe
     /// which must want the curtain before this one lets go, or the Mac's
     /// displays would show for a moment, or for good. The dead stream is let
     /// go of, so the curtain doesn't ask it to leave out windows it can't.
+    /// The display's wake is kept until then too: let go of here, a Mac with its
+    /// lid closed could sleep while the owner waits for the display to come back.
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         let stopped = lock.withLock { () -> ((Error?) -> Void)? in
             defer { onStopped = nil; onFrame = nil; self.stream = nil }
             return onStopped
         }
-        wake.end()
         stopped?(error)
+    }
+
+    /// Whether capture ended because its display went away, and not because
+    /// someone at the Mac, or macOS, stopped it: that is never started again.
+    static func displayWentAway(_ error: Error?) -> Bool {
+        (error as? SCStreamError)?.code == .noCaptureSource
     }
 }
 
@@ -242,19 +249,26 @@ final class ScreenCapturer: NSObject, FrameCapturing, SCStreamOutput, SCStreamDe
 /// does: declaring user activity wakes a display that went off (the Mac
 /// idle, or asleep with its lid closed) and brings the Mac to full wake;
 /// renewed every `renewal`, it stays on, lid closed or not, until `end()`.
-/// Then the Mac's own display-sleep and sleep settings apply again.
+/// The lock screen doesn't go by that: it turns the display off about 30 s
+/// after it came on, unless an assertion against display sleep is held, so
+/// one is. Then the Mac's own display-sleep and sleep settings apply again.
 final class DisplayWake: @unchecked Sendable {
     /// Well inside the ~30 s after which a closed-lid Mac turns its display off again.
     static let renewal: TimeInterval = 10
 
     private let lock = NSLock()
     private var assertion: IOPMAssertionID = IOPMAssertionID(kIOPMNullAssertionID)
+    /// Against display sleep, for the lock screen.
+    private var staysOn: IOPMAssertionID = IOPMAssertionID(kIOPMNullAssertionID)
     private var timer: DispatchSourceTimer?
 
     func begin() {
         lock.withLock {
             guard timer == nil else { return }
             declare()
+            let result = IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                                     "Passthrough: a phone is viewing this screen" as CFString, &staysOn)
+            if result != kIOReturnSuccess { ptLog(.warning, "screen: couldn't keep the lock screen from turning the display off (\(result))") }
             let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
             timer.schedule(deadline: .now() + Self.renewal, repeating: Self.renewal)
             timer.setEventHandler { [weak self] in self?.lock.withLock { self?.declare() } }
@@ -267,6 +281,10 @@ final class DisplayWake: @unchecked Sendable {
         lock.withLock {
             timer?.cancel()
             timer = nil
+            if staysOn != IOPMAssertionID(kIOPMNullAssertionID) {
+                IOPMAssertionRelease(staysOn)
+                staysOn = IOPMAssertionID(kIOPMNullAssertionID)
+            }
             guard assertion != IOPMAssertionID(kIOPMNullAssertionID) else { return }
             IOPMAssertionRelease(assertion)
             assertion = IOPMAssertionID(kIOPMNullAssertionID)

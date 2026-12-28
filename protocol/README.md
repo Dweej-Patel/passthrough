@@ -433,10 +433,14 @@ and a payload. The window sends `hello` (1, JSON: `mode` `hook`, `new`,
 `attach` or `list`, `session`?, `cols`, `rows`, `directory`?, `environment`?,
 `token`?, `typeahead`?, `inside`?),
 then `input` (2, raw bytes), `resize` (3, two big-endian UInt16: columns,
-rows) and, for a session it started, `theme` (4, JSON: its colours). The app answers `started` (16, JSON `session`), `refused` (20, JSON
+rows), for a session it started, `theme` (4, JSON: its colours), and, for one
+it only shows (`attach`), `close` (5, no payload) when the window is closed:
+the session ends with it. The app answers `started` (16, JSON `session`), `refused` (20, JSON
 `reason`) or `sessions` (21, the JSON list), then sends `output` (17, raw
 bytes), `replayed` (18, after the scrollback of a session that was already
-running) and `ended` (19, JSON `exitStatus`). Only connections from the app's
+running) and `ended` (19, JSON `exitStatus`, and `asked` true when the session
+was ended from elsewhere, a phone or the app, and not by its shell exiting: the
+window then closes its tab). Only connections from the app's
 own user are accepted, and of those: `hook`, `new` and `list` only while *Show
 new terminals on my phones* is on (else `refused` `not_sharing`); `attach`
 only with the `token` the app wrote, for that exact `session`, into the

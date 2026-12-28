@@ -40,7 +40,11 @@ public enum LocalTerminalClient {
     public enum Outcome: Equatable, Sendable {
         /// The session's shell exited with this status.
         case ended(Int32)
-        /// The window stopped showing a session that carries on (`attach`, on ctrl-\ twice or the window's end of input).
+        /// The session was ended from elsewhere (a phone, the app) while this
+        /// window showed it: the window has nothing left to show.
+        case endedElsewhere
+        /// The window stopped showing a session that carries on (`attach`, on ctrl-\ twice or
+        /// the owner's Stop), or the window itself went away (and its session with it).
         case detached
         /// No session: the app isn't running, isn't sharing terminals, or said no (the reason).
         case unavailable(String)
@@ -144,6 +148,15 @@ public enum LocalTerminalClient {
         let resized = ResizeWatch()
         defer { resized.stop() }
 
+        /// The window is gone: one that only showed its session says the session ends
+        /// with it. (The tool ignores the hangup that comes with a closing window, to get here.)
+        func windowClosed() -> Outcome {
+            if options.mode == .attach {
+                _ = writeAll(socket, LocalTerminalWire.encode(.close), until: Date().addingTimeInterval(1))
+            }
+            return .detached
+        }
+
         /// Keys are dropped until then (see `settleAfterReplay`); only when showing a session already running.
         var ignoreKeysUntil: Date? = options.mode == .attach ? .distantFuture : nil
         var keys = [UInt8](repeating: 0, count: 16_384)
@@ -153,11 +166,12 @@ public enum LocalTerminalClient {
             for frame in frames {
                 switch frame.kind {
                 case .output:
-                    guard writeAll(options.output, frame.payload) else { return .detached }   // the window is gone
+                    guard writeAll(options.output, frame.payload) else { return windowClosed() }
                 case .replayed:
                     if ignoreKeysUntil != nil { ignoreKeysUntil = Date().addingTimeInterval(settleAfterReplay) }
                 case .ended:
-                    return .ended(LocalTerminalWire.decode(LocalTerminalWire.Ended.self, from: frame)?.exitStatus ?? 0)
+                    let ended = LocalTerminalWire.decode(LocalTerminalWire.Ended.self, from: frame)
+                    return ended?.asked == true ? .endedElsewhere : .ended(ended?.exitStatus ?? 0)
                 case .refused:
                     // The owner stopped this window showing it (`stopped`): the session carries on.
                     _ = writeAll(options.output, restoreTerminal)
@@ -196,8 +210,8 @@ public enum LocalTerminalClient {
             if fds[1].revents != 0 {
                 let n = read(options.input, &keys, keys.count)
                 if n < 0, errno == EINTR || errno == EAGAIN { continue }
-                // The window closed. A session it started ends with the connection; one it only showed carries on.
-                guard n > 0 else { return .detached }
+                // The window closed. A session it started ends with the connection; one it showed is told to end.
+                guard n > 0 else { return windowClosed() }
                 if let until = ignoreKeysUntil {
                     if Date() < until { continue }
                     ignoreKeysUntil = nil

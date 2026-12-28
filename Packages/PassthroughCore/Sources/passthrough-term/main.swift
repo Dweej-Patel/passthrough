@@ -70,6 +70,14 @@ case "hook":
             let line = Data("ended:\(status)\n".utf8)
             _ = line.withUnsafeBytes { write(3, $0.baseAddress, line.count) }
         }
+    case .endedElsewhere:
+        // Ended from a phone or the app, not a failure: the terminal's shell
+        // leaves cleanly, and the tab goes with it.
+        if fcntl(3, F_GETFD) != -1 {
+            let line = Data("ended:0\n".utf8)
+            _ = line.withUnsafeBytes { write(3, $0.baseAddress, line.count) }
+        }
+        TerminalTab.closeSoon()
     case .lost:
         let note = "\r\n[Passthrough stopped, and this terminal's shell with it. Starting a new shell here.]\r\n"
         FileHandle.standardOutput.write(Data(note.utf8))
@@ -83,7 +91,7 @@ case "new":
     case .ended(let status): exit(status)
     case .unavailable(let reason): fail(explain(reason))
     case .lost: fail("Passthrough stopped, and the session with it.")
-    case .detached, .listed: exit(0)
+    case .endedElsewhere, .detached, .listed: exit(0)
     }
 
 case "attach":
@@ -92,12 +100,20 @@ case "attach":
     if let own = environment[RemoteShell.sessionVariable], own.lowercased() == arguments[1].lowercased() {
         fail(explain(LocalTerminalWire.Refused.ownSession))
     }
+    // Closing the window ends the session it shows. The hangup that comes with a
+    // closing window is waited out, so the tool lives to tell the app so.
+    signal(SIGHUP, SIG_IGN)
     switch LocalTerminalClient.run(.init(socketPath: socketPath, mode: .attach, session: arguments[1], token: arguments[2],
                                          environment: environment)) {
     case .ended(let status):
         print("[session ended: \(status)]")
         exit(0)
+    case .endedElsewhere:
+        print("[session ended]")
+        TerminalTab.closeSoon()
+        exit(0)
     case .detached:
+        // Left with ctrl-\ twice or the owner's Stop. (A closed window ends its session, and prints nowhere.)
         print("[no longer shown here; the session carries on]")
         exit(0)
     case .unavailable(let reason): fail(explain(reason))

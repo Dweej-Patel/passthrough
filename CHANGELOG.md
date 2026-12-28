@@ -7,8 +7,49 @@ rebuild** notes first. The Mac and phone apps update together.
 
 ## Unreleased
 
+### Added
+
+* **Mac: a phone's microphone is heard without choosing it in each app.**
+  While a phone viewing the screen has its microphone on, "Passthrough
+  Microphone" is the Mac's input, so dictation and apps that use the Mac's
+  input hear the phone; the input the Mac had comes back when the microphone
+  goes off (or at the next launch, if Passthrough quit meanwhile). An input
+  you chose yourself in between is left alone, and an app set to one
+  particular microphone still needs "Passthrough Microphone" chosen in it.
+* **Mac: a terminal tab and its session end together.** A session ended from
+  a phone or from the Mac app closes its tab in Terminal, instead of leaving
+  it on "[Process completed]" (a shell that exits by itself still follows
+  Terminal's own setting). And closing a window that **Open in Terminal App**
+  opened now ends the session it shows, as closing a terminal the session
+  started in always has; ctrl-\ twice or **Stop Showing in Terminal Windows**
+  still leave it running.
+* **Mac: View All Shells on the panel's This Mac tab** opens the Shells
+  window, with how many are running.
+
+### Changed
+
+* **iPhone and iPad: the screen view's menus are one Controls panel.** Which
+  display to see, desktops, touch, picture and sound are together in it, each
+  with a name and its options in view. Copy, Paste, *Trackpad* / *Direct*, the
+  microphone and the keyboard stay in the bar, now one tap each. The Mac's
+  displays and *Fit to iPhone* are now one choice, *Show*; with only a monitor
+  connected, it says that opening the lid adds the built-in screen.
+* **iPhone and iPad: Paste pastes, without iOS asking first.** In the screen
+  view's bar and above the keyboard there and in a shell, Paste is now the
+  system's own paste button, whose tap is the permission.
+
 ### Fixed
 
+* **Viewing a Mac's screen no longer drops when its monitor wakes up.** Some
+  monitors lose their connection for a few seconds as they come on, and with
+  the Mac's lid closed that ended the view, once or several times over. The
+  view now stays on its last frame and goes on when the monitor is back.
+* **The monitor stays on while you view a locked Mac.** The lock screen turned
+  it off after about 30 seconds, which ended the view too.
+* **Mac: Return ends the shell when Passthrough asks *End this shell?*.**
+  macOS took the key away from the red button, so only a click worked.
+* **iPhone: the Mac's name above its screen can be read in light mode.** It
+  was black on black.
 * **iPhone and iPad: tapping a notification opens its shell.** The app crashed
   on every tap: it told iOS the tap was handled from a background thread, and
   iOS requires the main one.

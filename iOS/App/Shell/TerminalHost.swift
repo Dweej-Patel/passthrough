@@ -38,14 +38,38 @@ enum ClipboardImage {
     /// The clipboard holds an image and no text (text pastes as it always did).
     static var isWaiting: Bool { UIPasteboard.general.hasImages && !UIPasteboard.general.hasStrings }
 
-    static func read() -> (data: Data, name: String)? {
-        let board = UIPasteboard.general
-        for (type, ext) in [(UTType.png, "png"), (.jpeg, "jpg"), (.gif, "gif"), (.webP, "webp")] {
-            if let data = board.data(forPasteboardType: type.identifier), !data.isEmpty, data.count <= RemoteShell.maxUpload {
-                return (data, "image.\(ext)")
+    /// The same from the paste key, whose tap hands the clipboard's items over (`PasteKey`).
+    /// nil: no image among them.
+    @MainActor static func read(from providers: [NSItemProvider]) async -> Pasted? {
+        guard let provider = providers.first(where: { $0.canLoadObject(ofClass: UIImage.self) || $0.hasItemConformingToTypeIdentifier(UTType.webP.identifier) }) else { return nil }
+        for (type, ext) in formats {
+            if let data = await PasteKey.data(type, from: provider), !data.isEmpty, data.count <= RemoteShell.maxUpload {
+                return .image(data, name: "image.\(ext)")
             }
         }
-        guard let image = board.image else { return nil }
+        guard let image = await PasteKey.load(UIImage.self, from: provider) else { return .unreadable }
+        return shrunk(image).map { .image($0.data, name: $0.name) } ?? .tooLarge
+    }
+
+    enum Pasted {
+        case image(Data, name: String)
+        case tooLarge, unreadable
+    }
+
+    private static let formats: [(UTType, String)] = [(.png, "png"), (.jpeg, "jpg"), (.gif, "gif"), (.webP, "webp")]
+
+    static func read() -> Pasted {
+        let board = UIPasteboard.general
+        for (type, ext) in formats {
+            if let data = board.data(forPasteboardType: type.identifier), !data.isEmpty, data.count <= RemoteShell.maxUpload {
+                return .image(data, name: "image.\(ext)")
+            }
+        }
+        guard let image = board.image else { return .unreadable }
+        return shrunk(image).map { .image($0.data, name: $0.name) } ?? .tooLarge
+    }
+
+    private static func shrunk(_ image: UIImage) -> (data: Data, name: String)? {
         if let data = image.jpegData(compressionQuality: 0.9), data.count <= RemoteShell.maxUpload { return (data, "image.jpg") }
         let longest = max(image.size.width, image.size.height)
         guard longest > 0 else { return nil }
@@ -74,7 +98,7 @@ final class TerminalDriver: NSObject, ObservableObject, TerminalViewDelegate {
     /// call `paste` if the user says yes. Unset, it's pasted.
     var onConfirmPaste: ((_ lineBreaks: Int, _ paste: @escaping () -> Void) -> Void)?
     /// Paste found an image on the clipboard and no text (`ClipboardImage`).
-    var onPasteImage: (() -> Void)?
+    var onPasteImage: ((ClipboardImage.Pasted) -> Void)?
     /// Output being fed is a replay: the terminal's answers to queries in it
     /// (device attributes, cursor position, colors…) and clipboard writes are dropped.
     var replaying = false
@@ -95,7 +119,7 @@ final class TerminalDriver: NSObject, ObservableObject, TerminalViewDelegate {
             guard let onConfirmPaste = self?.onConfirmPaste else { return paste() }
             onConfirmPaste(lineBreaks, paste)
         }
-        view.pasteImage = { [weak self] in self?.onPasteImage?() }
+        view.pasteImage = { [weak self] image in self?.onPasteImage?(image) }
         view.backgroundColor = TerminalStyle.background
         view.layer.backgroundColor = TerminalStyle.background.cgColor
         view.nativeBackgroundColor = TerminalStyle.background
@@ -238,9 +262,12 @@ final class ShellTerminalView: TerminalView {
     /// turned on bracketed paste, which would run each line as it arrives.
     var confirmPaste: ((_ lineBreaks: Int, _ paste: @escaping () -> Void) -> Void)?
     /// Paste with only an image on the clipboard: it's sent to the computer and its path pasted.
-    var pasteImage: (() -> Void)?
+    var pasteImage: ((ClipboardImage.Pasted) -> Void)?
     private var reported = false
     private lazy var programScroll = UIPanGestureRecognizer(target: self, action: #selector(programScrolled(_:)))
+    /// The session shown (all of them share this view), and what to say when a paste was meant for another.
+    var pasteTarget: (() -> String?)?
+    var onPasteMissed: (() -> Void)?
     /// Drag not yet sent, short of a whole line.
     private var scrollRemainder: CGFloat = 0
     private lazy var hold: UILongPressGestureRecognizer = {
@@ -278,9 +305,29 @@ final class ShellTerminalView: TerminalView {
     /// when the program asked for that, asked about first when its lines would run.
     override func paste(_ sender: Any?) {
         guard !readOnly else { return }
-        if ClipboardImage.isWaiting, let pasteImage { return pasteImage() }
+        if ClipboardImage.isWaiting, let pasteImage { return pasteImage(ClipboardImage.read()) }
         guard let raw = UIPasteboard.general.string else { return }
         pasteText(raw)
+    }
+
+    /// The same from the key row's paste key, with what its tap handed over: text, or an image when there is
+    /// none, or a link's address (a web image comes with its own, which isn't what was copied). It can take a moment
+    /// to arrive (copied on another device): only into the session it was tapped in.
+    func paste(from providers: [NSItemProvider]) async {
+        guard !readOnly else { return }
+        let target = pasteTarget?()
+        func stillThere() -> Bool {
+            if pasteTarget?() == target { return true }
+            onPasteMissed?()
+            return false
+        }
+        if let text = await PasteKey.plainText(from: providers) {
+            if stillThere() { pasteText(text) }
+        } else if pasteImage != nil, let image = await ClipboardImage.read(from: providers) {
+            if stillThere() { pasteImage?(image) }
+        } else if let address = await PasteKey.address(from: providers), stillThere() {
+            pasteText(address)
+        }
     }
 
     /// Text pasted as the clipboard's is (`paste`).
@@ -545,6 +592,12 @@ final class TerminalKeyRow: UIInputView {
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
         ])
         for key in [Key.esc, .ctrl, .tab, .left, .up, .down, .right, .pipe, .tilde, .paste] {
+            if key == .paste {
+                PasteKey(images: true, background: PasteKey.keyColor, label: "Paste") { [weak self] providers in
+                    Task { @MainActor in await (self?.terminal as? ShellTerminalView)?.paste(from: providers) }
+                }.add(to: stack)
+                continue
+            }
             let button = makeButton(key)
             if key == .ctrl { ctrlButton = button }
             stack.addArrangedSubview(button)
@@ -594,7 +647,7 @@ final class TerminalKeyRow: UIInputView {
         case .tab: terminal.send([0x09])
         case .pipe: terminal.send(txt: "|")
         case .tilde: terminal.send(txt: "~")
-        case .paste: terminal.paste(nil)   // ShellTerminalView's: made safe, bracketed when the shell asked for it
+        case .paste: break   // `PasteKey`, in `build`
         case .ctrl:
             terminal.controlModifier.toggle()
             updateCtrl()

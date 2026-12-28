@@ -65,12 +65,17 @@ final class ScreenModel: ObservableObject {
     /// The Mac says its own displays are hidden (black to whoever is at it) while this view shows the screen.
     @Published private(set) var macHidden = false
     /// Only the Mac's own stream can leave the black out of what it sends; Screen Sharing would show it.
-    var canHideMac: Bool { macStream != nil }
+    var canHideMac: Bool {
+        #if DEBUG
+        if Self.demoState != nil { return true }
+        #endif
+        return macStream != nil
+    }
     /// This device as the Mac's microphone (the Mac's "Passthrough Microphone" input device).
     enum Microphone: Equatable { case off, starting, on }
     @Published private(set) var microphone = Microphone.off
     /// Only the Mac's own stream carries voice (not Screen Sharing).
-    var canUseMicrophone: Bool { macStream != nil }
+    var canUseMicrophone: Bool { canHideMac }
     private var voiceCapture: PhoneVoiceCapture?
     /// The Mac takes this device's voice: it should be recording.
     private var capturing = false
@@ -1149,10 +1154,13 @@ final class ScreenModel: ObservableObject {
         UserDefaults.standard.set(on, forKey: Self.commandIsWindowsKey)
     }
 
-    /// Puts the phone's clipboard on the Mac's and pastes it there.
-    func pastePhoneClipboard() {
+    /// Puts `text` (this device's clipboard, from its paste button) on the Mac's clipboard and pastes it there.
+    func paste(_ text: String) {
         onCaretMayMove?()
-        guard let text = UIPasteboard.general.string, !text.isEmpty, let backend else { return }
+        #if DEBUG
+        if Self.demoState != nil { return show("Pasted \(text.count) characters") }
+        #endif
+        guard !text.isEmpty, let backend else { return }
         // Longer than the Mac takes: pasting would paste what was there before.
         guard backend.paste(text) else {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -1438,7 +1446,6 @@ final class ScreenModel: ObservableObject {
 
     /// The user chose: a display in this device's shape, or the Mac's own as it is. Kept for the next view.
     func setFitsDevice(_ on: Bool) {
-        // Kept even when this view already has it (`showDisplay` turned it off for the view only).
         if on != Self.fitsDeviceSetting { UserDefaults.standard.set(on, forKey: Self.fitsDeviceKey) }
         guard on != fitsDevice else { return }
         fitsDevice = on
@@ -1447,20 +1454,20 @@ final class ScreenModel: ObservableObject {
         macStream?.relayout(layout())
     }
 
-    /// The user chose one of the Mac's own displays (`macDisplays`), as it is: for this view
-    /// only, so a saved choice of a display in this device's shape is still there next time.
+    /// The user chose one of the Mac's own displays (`macDisplays`), as it is. Which one is
+    /// for this view only; that it isn't one in this device's shape is kept for the next (`setFitsDevice`).
     func showDisplay(_ id: UInt32) {
         guard let display = macDisplays.first(where: { $0.id == id }) else { return }
+        if Self.fitsDeviceSetting { UserDefaults.standard.set(false, forKey: Self.fitsDeviceKey) }
         // The main one is asked for as 0, so it stays the main one if the Mac's main display changes.
         let request = display.main ? 0 : id
-        // Already asked for (whatever the Mac shows until it switches); in this device's shape, the
-        // Mac's own it showed instead because it couldn't make one.
-        if fitsDevice ? fitted == .mac && id == shownDisplay : request == chosenDisplay {
+        // Already asked for (whatever the Mac shows until it switches).
+        if !fitsDevice, request == chosenDisplay {
             // Except the main one when the Mac's main display changed while it showed the one that was
             // main: asked for once by its number, the Mac starts a capture of its main one now. The choice
             // stays 0 (the Mac goes back to 0 itself), so a later change of quality starts nothing again.
             // Not while the choice of it is still on its way: the Mac is about to show it anyway.
-            if !fitsDevice, request == 0, answeredPick == pick, fitted == .mac, shownDisplay != 0, shownDisplay != id {
+            if request == 0, answeredPick == pick, fitted == .mac, shownDisplay != 0, shownDisplay != id {
                 macStream?.relayout(layout(display: id))
             }
             return
@@ -1570,6 +1577,9 @@ extension ScreenModel {
 
     fileprivate func applyDemo(_ state: String) {
         macName = "My MacBook Pro"
+        // `live1`: only a monitor, as with the lid closed.
+        macDisplays = [.init(id: 2, name: "Studio Display", main: true)] + (state == "live1" ? [] : [.init(id: 1, name: "Built-in Display")])
+        shownDisplay = 2
         switch state {
         case "login": phase = .login(error: nil)
         case "failed": phase = .failed("Screen Sharing is off on your Mac. Turn it on in System Settings › General › Sharing.")
