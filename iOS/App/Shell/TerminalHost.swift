@@ -265,6 +265,9 @@ final class ShellTerminalView: TerminalView {
     var pasteImage: ((ClipboardImage.Pasted) -> Void)?
     private var reported = false
     private lazy var programScroll = UIPanGestureRecognizer(target: self, action: #selector(programScrolled(_:)))
+    /// The session shown (all of them share this view), and what to say when a paste was meant for another.
+    var pasteTarget: (() -> String?)?
+    var onPasteMissed: (() -> Void)?
     /// Drag not yet sent, short of a whole line.
     private var scrollRemainder: CGFloat = 0
     private lazy var hold: UILongPressGestureRecognizer = {
@@ -307,11 +310,24 @@ final class ShellTerminalView: TerminalView {
         pasteText(raw)
     }
 
-    /// The same from the key row's paste key, with what its tap handed over: text, or an image when there is none.
+    /// The same from the key row's paste key, with what its tap handed over: text, or an image when there is
+    /// none, or a link's address (a web image comes with its own, which isn't what was copied). It can take a moment
+    /// to arrive (copied on another device): only into the session it was tapped in.
     func paste(from providers: [NSItemProvider]) async {
-        if let text = await PasteKey.text(from: providers) { return pasteText(text) }
-        guard !readOnly, let pasteImage, let image = await ClipboardImage.read(from: providers) else { return }
-        pasteImage(image)
+        guard !readOnly else { return }
+        let target = pasteTarget?()
+        func stillThere() -> Bool {
+            if pasteTarget?() == target { return true }
+            onPasteMissed?()
+            return false
+        }
+        if let text = await PasteKey.plainText(from: providers) {
+            if stillThere() { pasteText(text) }
+        } else if pasteImage != nil, let image = await ClipboardImage.read(from: providers) {
+            if stillThere() { pasteImage?(image) }
+        } else if let address = await PasteKey.address(from: providers), stillThere() {
+            pasteText(address)
+        }
     }
 
     /// Text pasted as the clipboard's is (`paste`).

@@ -1446,7 +1446,6 @@ final class ScreenModel: ObservableObject {
 
     /// The user chose: a display in this device's shape, or the Mac's own as it is. Kept for the next view.
     func setFitsDevice(_ on: Bool) {
-        // Kept even when this view already has it (`showDisplay` turned it off for the view only).
         if on != Self.fitsDeviceSetting { UserDefaults.standard.set(on, forKey: Self.fitsDeviceKey) }
         guard on != fitsDevice else { return }
         fitsDevice = on
@@ -1455,20 +1454,20 @@ final class ScreenModel: ObservableObject {
         macStream?.relayout(layout())
     }
 
-    /// The user chose one of the Mac's own displays (`macDisplays`), as it is: for this view
-    /// only, so a saved choice of a display in this device's shape is still there next time.
+    /// The user chose one of the Mac's own displays (`macDisplays`), as it is. Which one is
+    /// for this view only; that it isn't one in this device's shape is kept for the next (`setFitsDevice`).
     func showDisplay(_ id: UInt32) {
         guard let display = macDisplays.first(where: { $0.id == id }) else { return }
+        if Self.fitsDeviceSetting { UserDefaults.standard.set(false, forKey: Self.fitsDeviceKey) }
         // The main one is asked for as 0, so it stays the main one if the Mac's main display changes.
         let request = display.main ? 0 : id
-        // Already asked for (whatever the Mac shows until it switches); in this device's shape, the
-        // Mac's own it showed instead because it couldn't make one.
-        if fitsDevice ? fitted == .mac && id == shownDisplay : request == chosenDisplay {
+        // Already asked for (whatever the Mac shows until it switches).
+        if !fitsDevice, request == chosenDisplay {
             // Except the main one when the Mac's main display changed while it showed the one that was
             // main: asked for once by its number, the Mac starts a capture of its main one now. The choice
             // stays 0 (the Mac goes back to 0 itself), so a later change of quality starts nothing again.
             // Not while the choice of it is still on its way: the Mac is about to show it anyway.
-            if !fitsDevice, request == 0, answeredPick == pick, fitted == .mac, shownDisplay != 0, shownDisplay != id {
+            if request == 0, answeredPick == pick, fitted == .mac, shownDisplay != 0, shownDisplay != id {
                 macStream?.relayout(layout(display: id))
             }
             return

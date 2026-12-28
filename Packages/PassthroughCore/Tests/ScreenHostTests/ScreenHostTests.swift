@@ -992,6 +992,176 @@ final class ScreenVideoStreamerTests: XCTestCase {
         XCTAssertFalse(ended.get())
     }
 
+    private final class Dropout {
+        let made = Locked<[FakeCapture]>([])
+        let displays = FakeDisplays()
+        let ended = Locked(false)
+        let events = Locked<[ScreenVideoClient.Event]>([])
+        /// What each later capture's start throws, first to last.
+        let failures = Locked<[Error]>([])
+        let sounds = Locked<[FakeSound]>([])
+        let streamer: ScreenVideoStreamer
+        let client: ScreenVideoClient
+        static let monitor = ScreenVideoWire.Display(id: 2, name: "Monitor", main: true)
+        static let standIn = ScreenVideoWire.Display(id: 6, name: "Stand-in", main: true)
+
+        init(wait: TimeInterval = 3, restricted: Bool = false) {
+            displays.all.set([Self.monitor])
+            var limits = ScreenVideoStreamer.Limits()
+            limits.displayReturn = wait
+            limits.displayPoll = 0.05
+            let made = made, failures = failures, sounds = sounds, ended = ended, events = events
+            streamer = ScreenVideoStreamer(capture: {
+                let capture = FakeCapture(width: 640, height: 400)
+                if !made.get().isEmpty, let error = failures.get().first {
+                    failures.set(Array(failures.get().dropFirst()))
+                    capture.startFails.set(error)
+                }
+                made.set(made.get() + [capture])
+                return capture
+            }, input: { _ in RecordingInput() }, displays: displays, sound: {
+                let sound = FakeSound()
+                sounds.set(sounds.get() + [sound])
+                return sound
+            }, limits: limits, restricted: restricted)
+            let (mac, phone) = MemoryPipe.pair()
+            streamer.start(stream: mac, initialBytes: Data()) { ended.set(true) }
+            client = ScreenVideoClient(stream: phone, layout: .init(width: 640, height: 640, fit: .mac),
+                                       queue: DispatchQueue(label: "test")) { event in events.set(events.get() + [event]) }
+            client.start()
+        }
+
+        var shows: Int { events.get().filter { if case .fitted = $0 { true } else { false } }.count }
+        var hidden: [Bool] { events.get().compactMap { if case let .curtained(hidden) = $0 { hidden } else { nil } } }
+        var sound: [ScreenVideoWire.SoundState] { events.get().compactMap { if case let .sound(state) = $0 { state } else { nil } } }
+        var listed: Bool { events.get().contains { if case .displays = $0 { true } else { false } } }
+        /// The main display goes, and macOS has `next` instead.
+        func drop(to next: ScreenVideoWire.Display = Dropout.standIn) {
+            displays.all.set([next])
+            made.get().last?.die(SCStreamError(.noCaptureSource))
+        }
+    }
+
+    /// The curtain can fall with the display, before its capture says it ended: still asked for on the next.
+    func testACurtainThatFellWithTheDisplayIsUpAgainOnceItIsBack() {
+        let view = Dropout()
+        addTeardownBlock { view.streamer.stop() }
+        waitUntil("listed") { view.listed }
+        view.client.curtain(true)
+        waitUntil("hidden") { view.hidden == [true] }
+        view.made.get()[0].curtainFalls()
+        waitUntil("fell") { view.hidden == [true, false] }
+        view.drop()
+        spin(0.2)
+        view.displays.all.set([Dropout.monitor])
+        waitUntil("hidden again") { view.hidden.last == true }
+        XCTAssertEqual(view.made.get()[1].curtains.get().last, true)
+    }
+
+    /// One the phone took down itself stays down.
+    func testACurtainThePhoneTookDownStaysDownAfterADropout() {
+        let view = Dropout()
+        addTeardownBlock { view.streamer.stop() }
+        waitUntil("listed") { view.listed }
+        view.client.curtain(true)
+        waitUntil("hidden") { view.hidden == [true] }
+        view.client.curtain(false)
+        waitUntil("shown") { view.hidden == [true, false] }
+        view.drop()
+        spin(0.2)
+        view.displays.all.set([Dropout.monitor])
+        waitUntil("back") { view.shows == 2 }
+        spin(0.2)
+        XCTAssertEqual(view.made.get()[1].curtains.get(), [])
+    }
+
+    /// The monitor goes again just as its capture starts, which then throws: waited for once more.
+    func testAMonitorThatGoesAgainWhileItsCaptureStartsIsStillWaitedFor() {
+        let view = Dropout()
+        addTeardownBlock { view.streamer.stop() }
+        waitUntil("listed") { view.listed }
+        view.failures.set([SCStreamError(.noCaptureSource)])
+        view.drop()
+        view.displays.all.set([Dropout.monitor])
+        waitUntil("back") { view.shows == 2 }
+        XCTAssertEqual(view.made.get().count, 3)
+        XCTAssertFalse(view.ended.get())
+        waitUntil("the first let go") { view.made.get()[0].stopped.get() }
+    }
+
+    /// Any other failure to start still ends the view.
+    func testACaptureThatCantStartForAnotherReasonEndsTheView() {
+        let view = Dropout()
+        addTeardownBlock { view.streamer.stop() }
+        waitUntil("listed") { view.listed }
+        view.failures.set([SCStreamError(.userDeclined)])
+        view.drop(to: Dropout.monitor)
+        waitUntil("ended") { view.ended.get() }
+    }
+
+    /// Away longer than the wait, so the stand-in was shown: the monitor coming back ends the
+    /// stand-in, and is shown at once, not after waiting for the stand-in.
+    func testAMonitorBackAfterItsStandInWasShownIsShownAtOnce() {
+        let view = Dropout(wait: 1.5)
+        addTeardownBlock { view.streamer.stop() }
+        waitUntil("listed") { view.listed }
+        view.drop()
+        waitUntil("the stand-in") { view.shows == 2 }
+        let start = Date()
+        view.drop(to: Dropout.monitor)
+        waitUntil("the monitor") { view.shows == 3 }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+    }
+
+    /// A change of quality while the monitor is away doesn't take the stand-in; it counts once it's back.
+    func testAChangeOfQualityDoesNotCutTheWaitShort() {
+        let view = Dropout()
+        addTeardownBlock { view.streamer.stop() }
+        waitUntil("listed") { view.listed }
+        view.drop()
+        spin(0.1)
+        view.client.relayout(.init(width: 320, height: 320, fit: .mac))
+        spin(0.4)
+        XCTAssertEqual(view.made.get().count, 1)
+        view.displays.all.set([Dropout.monitor])
+        waitUntil("back") { view.shows == 2 }
+        XCTAssertEqual(view.made.get()[1].sources.get(), [.main(maxSide: 320, scale: 1)])
+    }
+
+    /// A screen pass's view waits for the monitor too, and is never told what displays the Mac has.
+    func testARestrictedViewWaitsForTheMonitorWithoutTheListOfDisplays() {
+        let view = Dropout(restricted: true)
+        addTeardownBlock { view.streamer.stop() }
+        waitUntil("showing") { view.shows == 1 }
+        spin(0.2)
+        view.drop()
+        spin(0.4)
+        XCTAssertEqual(view.made.get().count, 1, "the stand-in isn't captured")
+        view.displays.all.set([Dropout.monitor])
+        waitUntil("back") { view.shows == 2 }
+        spin(0.2)
+        XCTAssertFalse(view.listed)
+    }
+
+    /// The Mac's sound ends with the display and can't start without one: it's back with the picture.
+    func testTheMacsSoundComesBackWithTheMonitor() {
+        FakeSound.starts.set(true)
+        let view = Dropout()
+        addTeardownBlock { FakeSound.starts.set(true); view.streamer.stop() }
+        waitUntil("listed") { view.listed }
+        view.client.sound(true)
+        waitUntil("on") { view.sound == [.on] }
+        FakeSound.starts.set(false)
+        view.drop()
+        view.sounds.get()[0].end()
+        spin(1.3)
+        XCTAssertEqual(view.sound, [.on], "not given up")
+        FakeSound.starts.set(true)
+        view.displays.all.set([Dropout.monitor])
+        waitUntil("started again") { view.sounds.get().last?.started.get() == true && view.sounds.get().count > 1 }
+        XCTAssertEqual(view.sound, [.on])
+    }
+
     /// Someone at the Mac stopping the sharing is never taken for a display going away.
     func testOnlyAMissingDisplayIsWaitedFor() {
         XCTAssertTrue(ScreenCapturer.displayWentAway(SCStreamError(.noCaptureSource)))
@@ -1729,6 +1899,8 @@ private final class FakeCapture: FrameCapturing, @unchecked Sendable {
     let failOnce = Locked<Set<CGDirectDisplayID>>([])
     /// The next start's display goes away before the start is over, once.
     let endsAtOnce = Locked(false)
+    /// Its start throws this, once.
+    let startFails = Locked<Error?>(nil)
 
     func start(_ source: CaptureSource, fps: Int, queue: DispatchQueue, frame: @escaping (CVPixelBuffer, Double) -> Void,
                stopped: @escaping (Error?) -> Void) async throws -> (width: Int, height: Int, display: CGRect) {
@@ -1737,6 +1909,10 @@ private final class FakeCapture: FrameCapturing, @unchecked Sendable {
             failOnce.set(failOnce.get().subtracting([id]))
             sources.set(sources.get() + [source])
             throw CocoaError(.featureUnsupported)
+        }
+        if let error = startFails.get() {
+            startFails.set(nil)
+            throw error
         }
         self.queue.set(queue)
         rates.set(rates.get() + [fps])
@@ -1770,8 +1946,12 @@ private final class FakeCapture: FrameCapturing, @unchecked Sendable {
     let canHide = Locked(true)
     func setCurtain(_ hidden: Bool, done: @escaping @Sendable (Bool) -> Void) {
         curtains.set(curtains.get() + [hidden])
+        report.set(done)
         done(hidden && canHide.get())
     }
+    private let report = Locked<(@Sendable (Bool) -> Void)?>(nil)
+    /// It comes down without being asked.
+    func curtainFalls() { report.get()?(false) }
 
     /// A frame of noise, different for each `seed`: as costly to encode as a picture gets.
     func push(noise seed: UInt32) {

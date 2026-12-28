@@ -126,6 +126,8 @@ final class ShellTerminalController: ObservableObject {
             self?.pendingPaste = PendingPaste(lineBreaks: lineBreaks, paste: paste)
         }
         driver.onPasteImage = { [weak self] in self?.pasteImage($0) }
+        driver.view.pasteTarget = { [weak self] in self?.shown }
+        driver.view.onPasteMissed = { [weak self] in self?.showImageProblem(.switched) }
     }
 
     /// Sends the clipboard's image to the computer, then pastes the path it
@@ -487,7 +489,7 @@ struct TerminalScreen: View {
         switch problem {
         case .notConnected: "Connect to \(macName) to paste an image."
         case .unsupported: "\(macName) can't take pasted images yet."
-        case .switched: "The image arrived after you switched shells, so it wasn't pasted."
+        case .switched: "That arrived after you switched shells, so it wasn't pasted."
         case .tooLarge: "That image is too large to paste (32 MB at most)."
         case .failed: "Couldn't paste the image. Try again."
         }

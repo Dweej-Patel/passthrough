@@ -88,7 +88,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     private let makeCapture: () -> FrameCapturing
     private let makeInput: (CGRect) -> InputSink
     private let deviceDisplay: DeviceDisplaying?
-    /// The Mac's own displays, for the phone to choose from. Nil: only the main one is shown.
+    /// The Mac's own displays, for the phone to choose from (not a `restricted` view: it gets the main one,
+    /// and no list). Nil: only the main one is shown, and one that goes away isn't waited for.
     private let displays: DisplayListing?
     private let cursorSource: CursorSource?
     private let makeVoice: (() -> VoiceSink)?
@@ -126,6 +127,10 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     /// The main display went away and is waited for (`awaitDisplay`); bumped to end a wait.
     private var awaitingDisplay = false
     private var displayWait = 0
+    /// The displays any of which ends the wait.
+    private var awaited: Set<UInt32> = []
+    /// The main display that was waited for in vain: what shows since is a stand-in, or its replacement.
+    private var missingDisplay: UInt32 = 0
     /// When it went away lately (system uptime).
     private var lostAt: [TimeInterval] = []
     /// A capture that ended by itself before it was up, and why.
@@ -198,6 +203,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     private var appliedPick: UInt32 = 0
     /// A `curtain` that came before capture was up.
     private var wantsCurtain: Bool?
+    /// What the phone last asked of the curtain, whatever became of it (`curtainUp`).
+    private var askedCurtain = false
     /// The Mac's displays are hidden for this phone (the Mac's last answer).
     private var curtainUp = false
     private var watchingSilence = false
@@ -224,6 +231,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     private var soundAsked = 0
     /// Times in a row the sound ended by itself and was started again.
     private var soundRestarts = 0
+    /// The sound ended with the display: started again once a display is captured again.
+    private var soundAwaitsDisplay = false
     private var waiting: CVPixelBuffer?
     private var last: CVPixelBuffer?
     private var encoding = false
@@ -243,7 +252,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         _ = TypingKeys.shared   // the keyboard layout read while the stream starts, before the phone types
         let device = DeviceDisplay()
         self.init(capture: { ScreenCapturer() }, input: { InputInjector(display: $0) }, display: device,
-                  displays: restricted ? nil : MacDisplays(device: device), cursor: SystemCursor(),
+                  displays: MacDisplays(device: device), cursor: SystemCursor(),
                   voice: { PhoneVoicePlayer() }, sound: { MacSoundCapture() }, viewer: (phoneID, name), restricted: restricted)
     }
 
@@ -345,7 +354,10 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         case let .gesture(gesture, phase, value): heardInput(); input?.gesture(gesture, phase: phase, value: value)
         case let .curtain(hidden):
             // Refused, and said so: the displays stay as they are.
-            if restricted { write(ScreenVideoWire.encode(.curtained(false)), frame: false) } else { setCurtain(hidden) }
+            if restricted { write(ScreenVideoWire.encode(.curtained(false)), frame: false) } else {
+                askedCurtain = hidden
+                setCurtain(hidden)
+            }
         // A screen pass's view may be this Mac's microphone too (another Mac's, for dictation there): what it could
         // say into an app, it can already type into any app.
         case let .microphone(on): setMicrophone(on)
@@ -391,6 +403,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
     /// The phone wants what the Mac plays from now, or no longer; it's told whether it gets it.
     private func setSound(_ on: Bool) {
         soundRestarts = 0
+        soundAwaitsDisplay = false
         guard on, makeSound != nil else {
             soundAsked += 1
             stopSound()
@@ -429,6 +442,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
                     ptLog(.info, "screen: \(self.viewer?.name ?? "a phone") hears this Mac's sound")
                 } else {
                     self.sound = nil
+                    // No display to hang it on yet: tried again with the picture, and the phone hears nothing of it.
+                    if again, self.capture == nil { self.soundAwaitsDisplay = true; return }
                 }
                 if !started || !again { self.write(ScreenVideoWire.encode(.soundState(started ? .on : .failed)), frame: false) }
             }
@@ -455,6 +470,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         let asked = soundAsked
         queue.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, !self.stopped, asked == self.soundAsked, self.sound == nil else { return }
+            guard self.capture != nil else { self.soundAwaitsDisplay = true; return }
             self.startSound(again: true)
         }
     }
@@ -503,6 +519,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
             if self.sent != self.acked, ProcessInfo.processInfo.systemUptime - self.heardAt > self.limits.curtainSilence {
                 ptLog(.info, "screen: the phone viewing the screen went quiet; its display shows again")
                 self.curtainUp = false
+                self.askedCurtain = false
                 self.setCurtain(false)
             } else {
                 self.watchSilence()
@@ -615,7 +632,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         }
         askedPick = hello.pick
         // Without a list to choose from (a screen pass's view): the main display.
-        if displays == nil { hello.display = 0 }
+        if displays == nil || restricted { hello.display = 0 }
         phoneCodecs = hello.codecs
         if wanted.map({ $0.quality != hello.quality || $0.fps != hello.fps }) ?? true {
             pacer.setProfile(.of(hello.quality), fps: hello.fps)
@@ -623,6 +640,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         }
         wanted = hello
         updateMaxBitRate()
+        // The main display is what's waited for: shown as asked once it's back.
+        if awaitingDisplay, hello.fit == .mac, hello.display == 0 || awaited.contains(hello.display) { return }
         if !starting { applyWanted() }
     }
 
@@ -743,28 +762,33 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         }
         ptLog(.info, "screen: the display went away; waiting for it")
         // Kept until the next capture is up: it holds the curtain, and the Mac awake.
-        retiring = capture
+        // (Already so when the next one failed to start.)
+        if let capture { retiring = capture }
         capture = nil
-        // The curtain may fall with the last display: asked for again on the next one.
-        if curtainUp, wantsCurtain == nil { wantsCurtain = true }
+        // The curtain may fall with the last display, or have fallen already: asked for again on the next one.
+        if askedCurtain, wantsCurtain == nil { wantsCurtain = true }
         applied = nil
         awaitingDisplay = true
         displayWait += 1
-        awaitDisplay(shownDisplay, wait: displayWait, until: now + limits.displayReturn)
+        // What went may be only the stand-in for a display that stayed away longer: that one ends the wait too.
+        awaited = Set([shownDisplay, missingDisplay]).subtracting([0])
+        if missingDisplay == 0 { missingDisplay = shownDisplay }
+        awaitDisplay(wait: displayWait, until: now + limits.displayReturn)
     }
 
-    /// Starts the capture again once `id` is the main display again, or at `deadline` whatever is.
-    private func awaitDisplay(_ id: UInt32, wait: Int, until deadline: TimeInterval) {
-        guard let displays, id != 0 else { return applyWanted() }
+    /// Starts the capture again once one of `awaited` is the main display again, or at `deadline` whatever is.
+    private func awaitDisplay(wait: Int, until deadline: TimeInterval) {
+        guard let displays, !awaited.isEmpty else { return applyWanted() }
+        let awaited = self.awaited
         DispatchQueue.main.async { [weak self] in
-            let back = MainActor.assumeIsolated { displays.list() }.contains { $0.id == id && $0.main }
+            let back = MainActor.assumeIsolated { displays.list() }.contains { $0.main && awaited.contains($0.id) }
             self?.queue.async {
                 // Meanwhile the phone asked for something else, which started a capture itself.
                 guard let self, !self.stopped, self.awaitingDisplay, wait == self.displayWait else { return }
                 if back || self.uptime >= deadline { return self.applyWanted() }
                 self.queue.asyncAfter(deadline: .now() + self.limits.displayPoll) { [weak self] in
                     guard let self, !self.stopped, self.awaitingDisplay, wait == self.displayWait else { return }
-                    self.awaitDisplay(id, wait: wait, until: deadline)
+                    self.awaitDisplay(wait: wait, until: deadline)
                 }
             }
         }
@@ -797,6 +821,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
             ptLog(.warning, "screen: couldn't change the capture: \(error)")
             return applyWanted()
         }
+        // The main display went away again as its capture started: waited for, as when it goes later.
+        if fit == .mac, input != nil, ScreenCapturer.displayWentAway(error) { return displayLost() }
         ptLog(.error, "screen: can't capture the screen: \(error)")
         finish()
     }
@@ -813,6 +839,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         self.fit = fit
         shownDisplay = fit == .mac ? shown : 0
         shownChosen = fit == .mac && chosen
+        if shownDisplay == missingDisplay || shownChosen { missingDisplay = 0 }
         // The display asked for isn't shown (it isn't there, or is the main one): the main one is
         // what's wanted now, so the phone asking for that next doesn't start this capture again.
         // Unless the phone chose it again while this started: that choice is tried next.
@@ -865,6 +892,10 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         }
         // Asked for while there was no capture to leave it out of.
         if let hidden = wantsCurtain { setCurtain(hidden) }
+        if soundAwaitsDisplay {
+            soundAwaitsDisplay = false
+            if sound == nil { startSound(again: true) }
+        }
         // Frames of the capture before may be another size: none of them is encoded from now.
         waiting = startingFrame
         last = nil
@@ -977,7 +1008,7 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         guard scale != captureScale else { return }
         ptLog(.info, "screen: \(scale < captureScale ? "smaller" : "bigger") picture for the link: \(Int(scale * 100))% (\(pacer.bitRate / 1000) kb/s)")
         captureScale = scale
-        if !starting { applyWanted() }
+        if !starting, !awaitingDisplay { applyWanted() }
     }
 
     /// HEVC if the phone decodes it and the Mac's hardware encodes it, else H.264; nil if neither.
@@ -1148,6 +1179,8 @@ public final class ScreenVideoStreamer: ScreenVideoSource, @unchecked Sendable {
         }
         // The main display wasn't known as this capture started (the phone's display was still going): now it is.
         if fit == .mac, !shownChosen, shownDisplay == 0, let main = list.first(where: \.main) { shownDisplay = main.id }
+        // A screen pass's view isn't told what displays the Mac has.
+        guard !restricted else { return }
         if let displaysSent, displaysSent.list == list, displaysSent.showing == shownDisplay, displaysSent.pick == askedPick { return }
         displaysSent = (list, shownDisplay, askedPick)
         write(ScreenVideoWire.encode(.displays(list, showing: shownDisplay, pick: askedPick)), frame: false)

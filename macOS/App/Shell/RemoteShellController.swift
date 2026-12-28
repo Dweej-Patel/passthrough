@@ -404,7 +404,13 @@ final class RemoteShellController: ObservableObject {
             ptLog(.info, "shell: listener stopped")
         }
         lifecycle.async(execute: work)
-        if wait { manager?.closeAll() }
+        if wait {
+            // Ahead of `work`, which may wait behind an iroh bind: each window hears that Passthrough
+            // stopped, and the Mac has its own microphone back before the app is gone.
+            terminals?.stop()
+            MacInput.restoreForQuit()
+            manager?.closeAll()
+        }
         screenViewers = []
         clipSync.endAll()
     }

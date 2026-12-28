@@ -9,23 +9,30 @@ import Foundation
 /// exits, or are left to their own setting). It is asked from a process of
 /// its own, so macOS asks nobody for permission: Terminal scripting itself.
 enum TerminalTab {
-    /// Each tab is a window of its own to Terminal's scripting. It is closed
-    /// only once nothing runs in it any more, so Terminal never asks whether
-    /// to end what does.
+    /// Each tab is a window of its own to Terminal's scripting. With only the
+    /// tab's tty, says its window's id ("gone" without one). With the id too,
+    /// closes that window, and never another that got the tty since; only once
+    /// nothing runs in it any more, so Terminal never asks whether to end what does.
     static let script = """
     on run argv
       set target to item 1 of argv
+      set wanted to ""
+      if (count of argv) > 1 then set wanted to item 2 of argv
       tell application "Terminal"
         repeat with w in windows
           try
-            if (count of tabs of w) is 1 and tty of tab 1 of w is target and busy of tab 1 of w is false then
-              close w
-              return "closed"
+            if (count of tabs of w) is 1 and tty of tab 1 of w is target then
+              if wanted is "" then return (id of w) as text
+              if ((id of w) as text) is wanted then
+                if busy of tab 1 of w then return "waiting"
+                close w
+                return "closed"
+              end if
             end if
           end try
         end repeat
       end tell
-      return "waiting"
+      return "gone"
     end run
     """
 
@@ -41,11 +48,14 @@ enum TerminalTab {
     static func closeSoon(environment: [String: String] = ProcessInfo.processInfo.environment) {
         guard environment["TERM_PROGRAM"] == "Apple_Terminal",
               let name = ttyname(STDIN_FILENO).map({ String(cString: $0) }), isTerminalDevice(name) else { return }
-        // Tried for a few seconds: the tab's shell has to finish exiting first.
+        // Its window is noted at once, while this tab still has it, then tried for a few
+        // seconds: the tab's shell has to finish exiting first. Terminal may close it itself.
         let command = """
+        window=$(/usr/bin/osascript -e "$1" "$2" 2>/dev/null)
+        case "$window" in ''|*[!0-9]*) exit 0 ;; esac
         for i in 1 2 3 4 5 6 7 8; do
           sleep 0.4
-          [ "$(/usr/bin/osascript -e "$1" "$2" 2>/dev/null)" = closed ] && exit 0
+          case "$(/usr/bin/osascript -e "$1" "$2" "$window" 2>/dev/null)" in closed|gone) exit 0 ;; esac
         done
         """
         var actions: posix_spawn_file_actions_t?

@@ -65,9 +65,19 @@ final class PasteKey: UIView {
 
     /// The text among what was pasted; a link that came without any is its address.
     @MainActor static func text(from providers: [NSItemProvider]) async -> String? {
-        for provider in providers where provider.canLoadObject(ofClass: NSString.self) {
+        if let text = await plainText(from: providers) { return text }
+        return await address(from: providers)
+    }
+
+    /// Text that was copied as text. Asked by type: NSString loads from a link too, which a copied web image comes with.
+    @MainActor static func plainText(from providers: [NSItemProvider]) async -> String? {
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
             if let text = await load(NSString.self, from: provider) as String?, !text.isEmpty { return text }
         }
+        return nil
+    }
+
+    @MainActor static func address(from providers: [NSItemProvider]) async -> String? {
         for provider in providers where provider.canLoadObject(ofClass: NSURL.self) {
             if let url = await load(NSURL.self, from: provider) { return url.absoluteString }
         }

@@ -662,9 +662,11 @@ public final class ShellSessionManager: @unchecked Sendable {
     }
 
     /// Ends every session and returns once their transcripts are finished (or
-    /// after a few seconds, if a process will not die).
+    /// after a few seconds, if a process will not die). Nobody asked for these to
+    /// end (`wasAskedToEnd`): Passthrough is quitting, or its setting went off,
+    /// and a terminal tab showing one stays open.
     public func closeAll() {
-        queue.sync { for session in table.values where session.running { end(session) } }
+        queue.sync { for session in table.values where session.running { session.process.terminate() } }
         let deadline = Date().addingTimeInterval(Self.closeTimeout)
         while queue.sync(execute: { table.values.contains { $0.running } }), Date() < deadline {
             Thread.sleep(forTimeInterval: 0.01)

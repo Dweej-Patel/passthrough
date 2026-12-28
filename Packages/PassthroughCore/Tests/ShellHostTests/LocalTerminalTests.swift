@@ -289,6 +289,18 @@ final class LocalTerminalTests: XCTestCase {
         XCTAssertTrue(manager.wasAskedToEnd(id))
     }
 
+    /// Passthrough quitting is nobody asking for a session to end: its tab must not close itself.
+    func testQuittingDoesNotCountAsAskingSessionsToEnd() throws {
+        let id = try manager.open(phoneLabel: "Pixel", cols: 80, rows: 24)
+        let mac = window()
+        mac.run(socketPath, .attach, session: id, token: access.grant(session: id, plain: false))
+        wait("shown") { self.manager.details.first?.macViewers == 1 }
+        manager.closeAll()
+        XCTAssertFalse(manager.wasAskedToEnd(id))
+        wait("told it ended") { mac.outcome != nil }
+        XCTAssertNotEqual(mac.outcome, .endedElsewhere)
+    }
+
     func testASessionEndedElsewhereTellsItsWindows() throws {
         // The window that started it, and one that shows it.
         let owner = window()

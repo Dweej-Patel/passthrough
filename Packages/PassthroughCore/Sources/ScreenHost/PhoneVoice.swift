@@ -67,6 +67,15 @@ public enum MacInput {
         lock.withLock { if holders == 0 { restore() } }
     }
 
+    /// Quitting: puts the Mac's own input back now, without waiting for the phones' voices to stop
+    /// (the app may be gone before they have).
+    public static func restoreForQuit() {
+        lock.withLock {
+            holders = 0
+            restore()
+        }
+    }
+
     /// Only an input this changed, and only while it is still the Passthrough
     /// Microphone: one chosen by hand, before or since, is left alone.
     private static func restore() {
