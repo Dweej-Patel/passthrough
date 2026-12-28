@@ -65,12 +65,17 @@ final class ScreenModel: ObservableObject {
     /// The Mac says its own displays are hidden (black to whoever is at it) while this view shows the screen.
     @Published private(set) var macHidden = false
     /// Only the Mac's own stream can leave the black out of what it sends; Screen Sharing would show it.
-    var canHideMac: Bool { macStream != nil }
+    var canHideMac: Bool {
+        #if DEBUG
+        if Self.demoState != nil { return true }
+        #endif
+        return macStream != nil
+    }
     /// This device as the Mac's microphone (the Mac's "Passthrough Microphone" input device).
     enum Microphone: Equatable { case off, starting, on }
     @Published private(set) var microphone = Microphone.off
     /// Only the Mac's own stream carries voice (not Screen Sharing).
-    var canUseMicrophone: Bool { macStream != nil }
+    var canUseMicrophone: Bool { canHideMac }
     private var voiceCapture: PhoneVoiceCapture?
     /// The Mac takes this device's voice: it should be recording.
     private var capturing = false
@@ -1149,10 +1154,13 @@ final class ScreenModel: ObservableObject {
         UserDefaults.standard.set(on, forKey: Self.commandIsWindowsKey)
     }
 
-    /// Puts the phone's clipboard on the Mac's and pastes it there.
-    func pastePhoneClipboard() {
+    /// Puts `text` (this device's clipboard, from its paste button) on the Mac's clipboard and pastes it there.
+    func paste(_ text: String) {
         onCaretMayMove?()
-        guard let text = UIPasteboard.general.string, !text.isEmpty, let backend else { return }
+        #if DEBUG
+        if Self.demoState != nil { return show("Pasted \(text.count) characters") }
+        #endif
+        guard !text.isEmpty, let backend else { return }
         // Longer than the Mac takes: pasting would paste what was there before.
         guard backend.paste(text) else {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -1570,6 +1578,9 @@ extension ScreenModel {
 
     fileprivate func applyDemo(_ state: String) {
         macName = "My MacBook Pro"
+        // `live1`: only a monitor, as with the lid closed.
+        macDisplays = [.init(id: 2, name: "Studio Display", main: true)] + (state == "live1" ? [] : [.init(id: 1, name: "Built-in Display")])
+        shownDisplay = 2
         switch state {
         case "login": phase = .login(error: nil)
         case "failed": phase = .failed("Screen Sharing is off on your Mac. Turn it on in System Settings › General › Sharing.")
