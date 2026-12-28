@@ -160,7 +160,7 @@ struct RemoteShellSettings: View {
         case .notInstalled:
             return "Optional. Adds a \"Passthrough Microphone\" input device to this Mac: a phone viewing the screen can turn its microphone on and be heard through it, for dictation or a call. Installing it restarts this Mac's audio, so sound stops for a moment."
         case .ready:
-            return "A phone viewing the screen can turn its microphone on. Choose \"Passthrough Microphone\" as the input in the app that should hear it. Any app allowed to use the microphone can listen while it's on."
+            return "A phone viewing the screen can turn its microphone on. While it's on, \"Passthrough Microphone\" is this Mac's input, so dictation and apps that use the Mac's input hear the phone; the input you had comes back when it goes off. An app set to one particular microphone needs \"Passthrough Microphone\" chosen in it. Any app allowed to use the microphone can listen while it's on."
         case .outdated:
             return "This version of Passthrough has a newer microphone driver. Updating it restarts this Mac's audio, so sound stops for a moment."
         case .notLoaded:

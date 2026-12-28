@@ -242,6 +242,8 @@ final class RemoteShellController: ObservableObject {
     var port: UInt16? { listener?.port }
 
     init() {
+        // A quit while a phone was this Mac's microphone left the Mac on that input: its own comes back.
+        MacInput.recover()
         do {
             let transcripts = try TranscriptStore(directory: TranscriptStore.defaultDirectory())
             let manager = ShellSessionManager(transcripts: transcripts)
