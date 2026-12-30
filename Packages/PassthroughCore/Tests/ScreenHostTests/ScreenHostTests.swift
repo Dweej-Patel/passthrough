@@ -1241,6 +1241,21 @@ final class ScreenVideoStreamerTests: XCTestCase {
         XCTAssertEqual(choosable(phone: nil), [1, 2])
     }
 
+    /// The phone's displays take turns with a few serial numbers (macOS keeps a color profile
+    /// for each), but never the one just removed or one still online.
+    func testPhoneDisplaysReuseSerialNumbers() {
+        var last: UInt32 = 0
+        var used: [UInt32] = []
+        for _ in 0..<6 {
+            last = DeviceDisplay.serial(after: last, online: [])
+            used.append(last)
+        }
+        XCTAssertEqual(used, [1, 2, 1, 2, 1, 2])
+        XCTAssertEqual(DeviceDisplay.serial(after: 2, online: [1, 2]), 3)
+        XCTAssertEqual(DeviceDisplay.serial(after: 3, online: [2]), 1)
+        XCTAssertEqual(DeviceDisplay.serial(after: 0, online: [1]), 2, "one left by another copy of the app")
+    }
+
     /// A view without a list of displays (a screen pass's) sees the main one, whatever it asks for.
     func testWithoutAListOnlyTheMainDisplayIsShown() {
         let capture = FakeCapture(width: 640, height: 400)

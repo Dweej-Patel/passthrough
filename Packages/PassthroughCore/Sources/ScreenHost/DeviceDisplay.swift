@@ -40,7 +40,10 @@ final class DeviceDisplay: DeviceDisplaying {
     /// One at a time on this Mac: a second phone wanting one gets the Mac's
     /// own display (which, mirroring the first one's, shows that).
     private static var owner: ObjectIdentifier?
-    private static var serial: UInt32 = 0
+    /// The serial number of the last display made; 0 before the first.
+    private static var lastSerial: UInt32 = 0
+    /// Who last made the display with each id: a serial number used again can bring its id back.
+    private static var makers: [CGDirectDisplayID: ObjectIdentifier] = [:]
     /// How long a new display or mode gets to show up in CoreGraphics' lists.
     static let modeWait: TimeInterval = 2
 
@@ -83,12 +86,13 @@ final class DeviceDisplay: DeviceDisplaying {
             descriptor.sizeInMillimeters = CGSize(width: Double(width) / 220 * 25.4, height: Double(height) / 220 * 25.4)
             descriptor.vendorID = Self.vendor
             descriptor.productID = 0x0001
-            // A new number each time: one just removed lingers a moment under the old one.
-            Self.serial &+= 1
-            descriptor.serialNum = Self.serial
+            let online = Self.onlineDisplays().filter { CGDisplayVendorNumber($0) == Self.vendor }
+            Self.lastSerial = Self.serial(after: Self.lastSerial, online: Set(online.map { CGDisplaySerialNumber($0) }))
+            descriptor.serialNum = Self.lastSerial
             guard let made = CGVirtualDisplay(descriptor: descriptor) else { throw Failure.unavailable }
             display = made
-            recentID = made.displayID
+            madeID = made.displayID
+            Self.makers[made.displayID] = me
             maxSide = side
             Self.owner = me
             ptLog(.info, "screen: made a display for the phone")
@@ -129,9 +133,22 @@ final class DeviceDisplay: DeviceDisplaying {
 
     nonisolated static let vendor: UInt32 = 0x5054
 
+    /// The serial number for a new display: the lowest that isn't `last`, the one before it,
+    /// nor any still `online`, since one just removed lingers a moment under its number.
+    /// Otherwise numbers are used again: macOS keeps a color profile for good for each it sees.
+    nonisolated static func serial(after last: UInt32, online: Set<UInt32>) -> UInt32 {
+        var serial: UInt32 = 1
+        while serial == last || online.contains(serial) { serial += 1 }
+        return serial
+    }
+
     /// This one's display, or the last it made once that's closed: a closed one stays
-    /// online, and the Mac's own displays may still mirror it, for a moment after.
-    private(set) var recentID: CGDirectDisplayID?
+    /// online, and the Mac's own displays may still mirror it, for a moment after. Nil once
+    /// another view's display has its id.
+    var recentID: CGDirectDisplayID? {
+        madeID.flatMap { Self.makers[$0] == ObjectIdentifier(self) ? $0 : nil }
+    }
+    private var madeID: CGDirectDisplayID?
 
     private static func physicalDisplays(besides id: CGDirectDisplayID) -> [CGDirectDisplayID] {
         onlineDisplays().filter { $0 != id && CGDisplayVendorNumber($0) != vendor }
